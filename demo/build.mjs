@@ -34,7 +34,7 @@ async function pageScript(html) {
 const css = read(join(PUB, 'css/style.css'));
 const prelude = read(join(ROOT, 'demo/prelude.js'));
 // Demoda chiqish va boshqa sahifaga o'tish tugmalari kerak emas — tepada yorliqlar bor
-const hide = '<style>#logoutBtn, #adminLink, .topbar a.btn { display: none !important; }</style>';
+const hide = '<style>#logoutBtn, #adminLink, .dropdown hr, .topbar a.btn { display: none !important; }</style>';
 
 async function page(file) {
   const html = read(join(PUB, file));

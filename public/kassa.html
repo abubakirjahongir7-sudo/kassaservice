@@ -39,6 +39,18 @@
     .bigsum { font-size: 30px; font-weight: 700; text-align: center; margin: 10px 0; }
     .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; }
     .kv .b { font-weight: 700; }
+    .menu-wrap { position: relative; }
+    .burger { width: 44px; height: 44px; border: 1px solid var(--line); background: #fff; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
+    .burger span { display: block; width: 20px; height: 2px; background: var(--text); border-radius: 2px; }
+    .burger:hover, .burger[aria-expanded="true"] { background: #f0f2f5; }
+    .dropdown { position: absolute; right: 0; top: 52px; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .15); padding: 6px; z-index: 40; display: flex; flex-direction: column; }
+    .dropdown.hidden { display: none; }
+    .dropdown button, .dropdown a { text-align: left; border: 0; background: none; padding: 12px 14px; border-radius: 8px; cursor: pointer; font-size: 16px; color: var(--text); text-decoration: none; }
+    .dropdown button:hover, .dropdown a:hover { background: #f0f2f5; }
+    .dropdown button:disabled { opacity: .4; cursor: not-allowed; background: none; }
+    .dropdown hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+    .dropdown #shiftBtn.close { color: var(--danger); font-weight: 600; }
+    .dropdown #shiftBtn.open { color: var(--ok); font-weight: 600; }
     @media (max-width: 900px) { .pos { grid-template-columns: 1fr 320px; } }
   </style>
 </head>
@@ -47,12 +59,20 @@
     <span class="brand">Kassa<span class="pro">pro</span></span>
     <span class="pill" id="shiftPill">…</span>
     <span class="spacer"></span>
-    <button class="btn" id="ordersBtn">Заказы смены</button>
-    <button class="btn" id="xBtn">X-отчёт</button>
-    <button class="btn" id="shiftBtn">…</button>
-    <a class="btn hidden" id="adminLink" href="/admin">Админ</a>
     <span class="muted" id="userName"></span>
-    <button class="btn" id="logoutBtn">Выход</button>
+    <div class="menu-wrap">
+      <button class="burger" id="menuBtn" aria-label="Меню" aria-haspopup="true" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="dropdown hidden" id="menu" role="menu">
+        <button role="menuitem" id="ordersBtn">Заказы смены</button>
+        <button role="menuitem" id="xBtn">X-отчёт</button>
+        <button role="menuitem" id="shiftBtn">…</button>
+        <a role="menuitem" class="hidden" id="adminLink" href="/admin">Админ-панель</a>
+        <hr>
+        <button role="menuitem" id="logoutBtn">Выход</button>
+      </div>
+    </div>
   </div>
   <div class="pos">
     <div class="menu-side">

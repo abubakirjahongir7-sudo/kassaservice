@@ -75,10 +75,12 @@ function renderShift() {
     pill.className = `pill ${s.overdue ? 'danger' : 'ok'}`;
     pill.textContent = s.overdue ? `Смена №${s.number} открыта более 24 ч — закройте!` : `Смена №${s.number} открыта · с ${time(s.openedAt)}`;
     $('#shiftBtn').textContent = 'Закрыть смену';
+    $('#shiftBtn').className = 'close';
   } else {
     pill.className = 'pill danger';
     pill.textContent = 'Смена закрыта';
     $('#shiftBtn').textContent = 'Открыть смену';
+    $('#shiftBtn').className = 'open';
   }
   $('#xBtn').disabled = !s;
   $('#closedOverlay').classList.toggle('hidden', Boolean(s));
@@ -304,6 +306,18 @@ async function init() {
   renderCats();
   renderGrid();
   await loadShift();
+
+  // O'ng burchakdagi menyu (☰): smena buyurtmalari, X-hisobot, smenani ochish/yopish
+  const dropdown = $('#menu');
+  const menuBtn = $('#menuBtn');
+  const setMenu = (open) => {
+    dropdown.classList.toggle('hidden', !open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+  };
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(dropdown.classList.contains('hidden')); });
+  dropdown.addEventListener('click', (e) => { if (e.target.closest('button, a')) setMenu(false); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) setMenu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
 
   $('#clearBtn').addEventListener('click', clearCart);
   $('#logoutBtn').addEventListener('click', logout);
