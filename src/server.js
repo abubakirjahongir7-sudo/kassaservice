@@ -8,7 +8,7 @@ const DB_FILE = process.env.DB_FILE || 'data/kassa.db';
 const { app, defaultPin } = createApp({ dbFile: DB_FILE });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`\nKassa ishga tushdi:  http://localhost:${PORT}`);
+  console.log(`\nKassapro ishga tushdi:  http://localhost:${PORT}`);
   // Oshxona planshetini shu manzil orqali ulash mumkin (bir Wi-Fi tarmog'ida).
   for (const list of Object.values(networkInterfaces())) {
     for (const n of list ?? []) {

@@ -1,4 +1,4 @@
-# Kassa Service
+# Kassapro
 
 Kafe va fastfud uchun kassa dasturi (POS). Noutbukda ishlaydi, brauzer orqali ochiladi.
 
