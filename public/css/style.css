@@ -1,0 +1,109 @@
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --text: #1c1f24;
+  --muted: #6b7280;
+  --line: #e3e6ea;
+  --accent: #1f6feb;
+  --accent-dark: #1858c4;
+  --ok: #1a7f37;
+  --ok-bg: #e7f5ec;
+  --warn: #9a6700;
+  --warn-bg: #fff4d6;
+  --danger: #c62828;
+  --danger-bg: #fdecec;
+  --yandex: #ffcc00;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 2px 8px rgba(0, 0, 0, .04);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 15px;
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+
+/* Tugmalar */
+.btn {
+  text-decoration: none; display: inline-block;
+  border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
+  padding: 9px 14px; cursor: pointer; white-space: nowrap; line-height: 1.2;
+}
+.btn:hover { background: #f0f2f5; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-dark); }
+.btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn.danger { color: var(--danger); border-color: #f1c4c4; }
+.btn.big { padding: 16px 18px; font-size: 18px; font-weight: 600; border-radius: var(--radius); }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+
+/* Yuqori panel */
+.topbar {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); min-height: 56px;
+}
+.topbar .brand { font-weight: 700; font-size: 17px; }
+.topbar .spacer { flex: 1; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; font-size: 13px; font-weight: 600; background: #eef0f3; color: var(--muted);
+}
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.danger { background: var(--danger-bg); color: var(--danger); }
+.pill.yandex { background: var(--yandex); color: #000; }
+
+/* Formalar */
+label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+input.input, select.input, textarea.input {
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: #fff; min-width: 0;
+}
+input.input:focus, select.input:focus, textarea.input:focus { outline: 2px solid #c9dcfb; border-color: var(--accent); }
+.row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+
+/* Modal oyna */
+.modal-back {
+  position: fixed; inset: 0; background: rgba(15, 20, 30, .45);
+  display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+}
+.modal {
+  background: var(--panel); border-radius: 14px; width: min(480px, 100%); max-height: 92vh;
+  overflow: auto; padding: 22px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25);
+}
+.modal.wide { width: min(820px, 100%); }
+.modal h2 { margin-bottom: 14px; font-size: 20px; }
+.modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+
+/* Xabarlar */
+#toasts { position: fixed; right: 16px; top: 68px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
+.toast {
+  background: #1c1f24; color: #fff; padding: 12px 16px; border-radius: 10px; box-shadow: var(--shadow);
+  max-width: 380px; animation: pop .15s ease-out;
+}
+.toast.error { background: var(--danger); }
+.toast.yandex { background: var(--yandex); color: #000; font-weight: 600; }
+@keyframes pop { from { transform: translateY(8px); opacity: 0; } }
+
+/* Jadval */
+table.table { width: 100%; border-collapse: collapse; background: var(--panel); }
+.table th, .table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; }
+.table td.r, .table th.r { text-align: right; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+
+/* Kirish ekrani */
+.login-wrap { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.login { width: 320px; text-align: center; }
+.login h1 { font-size: 22px; margin-bottom: 6px; }
+.pin-dots { display: flex; justify-content: center; gap: 12px; margin: 22px 0; height: 16px; }
+.pin-dots span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #b6bcc5; }
+.pin-dots span.on { background: var(--text); border-color: var(--text); }
+.pinpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pinpad button { height: 64px; font-size: 24px; border-radius: 12px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+.pinpad button:active { background: #e9ecf0; }
+.login .error { color: var(--danger); min-height: 22px; margin-top: 12px; }

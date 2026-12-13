@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Касса</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    .pos { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+    .menu-side { display: flex; flex-direction: column; min-height: 0; }
+    .cats { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--panel); }
+    .cats button { border: 1px solid var(--line); background: #fff; padding: 10px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+    .cats button.on { background: var(--text); color: #fff; border-color: var(--text); }
+    .grid { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
+    .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-height: 96px; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); }
+    .tile:hover { border-color: var(--accent); }
+    .tile:active { transform: scale(.98); }
+    .tile .name { font-weight: 600; line-height: 1.25; }
+    .tile .price { color: var(--muted); margin-top: 8px; }
+    .cart { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+    .cart-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+    .lines { flex: 1; overflow-y: auto; }
+    .line { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+    .line .qty { display: flex; align-items: center; gap: 6px; }
+    .line .qty button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 18px; }
+    .line .sum { text-align: right; font-weight: 600; }
+    .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
+    .cart-foot { padding: 14px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+    .total { display: flex; justify-content: space-between; font-size: 24px; font-weight: 700; }
+    .pay { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .closed-overlay { position: absolute; inset: 0; background: rgba(244, 245, 247, .92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 5; }
+    .menu-side { position: relative; }
+    .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+    .change { font-size: 22px; font-weight: 700; margin-top: 8px; }
+    .qr { display: flex; justify-content: center; margin: 10px auto; width: 240px; }
+    .qr svg { width: 240px; height: 240px; }
+    .center { text-align: center; }
+    .bigsum { font-size: 30px; font-weight: 700; text-align: center; margin: 10px 0; }
+    .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; }
+    .kv .b { font-weight: 700; }
+    @media (max-width: 900px) { .pos { grid-template-columns: 1fr 320px; } }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="brand" id="company">Касса</span>
+    <span class="pill" id="shiftPill">…</span>
+    <span class="spacer"></span>
+    <button class="btn" id="ordersBtn">Заказы смены</button>
+    <button class="btn" id="xBtn">X-отчёт</button>
+    <button class="btn" id="shiftBtn">…</button>
+    <a class="btn hidden" id="adminLink" href="/admin">Админ</a>
+    <span class="muted" id="userName"></span>
+    <button class="btn" id="logoutBtn">Выход</button>
+  </div>
+  <div class="pos">
+    <div class="menu-side">
+      <div class="cats" id="cats"></div>
+      <div class="grid" id="grid"></div>
+      <div class="closed-overlay hidden" id="closedOverlay">
+        <h2>Смена закрыта</h2>
+        <div class="muted">Чтобы продавать, откройте смену</div>
+        <button class="btn primary big" id="openShiftBig">Открыть смену</button>
+      </div>
+    </div>
+    <div class="cart">
+      <div class="cart-head"><h3>Заказ</h3><button class="btn small" id="clearBtn">Очистить</button></div>
+      <div class="lines" id="lines"></div>
+      <div class="cart-foot">
+        <input class="input" id="comment" placeholder="Комментарий для кухни (необязательно)" maxlength="300">
+        <div class="total"><span>Итого</span><span class="num" id="total">0 ₽</span></div>
+        <div class="pay">
+          <button class="btn ok big" data-pay="cash">Наличные</button>
+          <button class="btn primary big" data-pay="card">Карта</button>
+          <button class="btn primary big" data-pay="sbp">QR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/js/kassa.js"></script>
+</body>
+</html>
