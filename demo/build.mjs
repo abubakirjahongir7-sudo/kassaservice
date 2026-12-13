@@ -51,13 +51,16 @@ const backend = await bundle({
   alias: { 'node:crypto': join(ROOT, 'demo/node-crypto-shim.js') },
   define: { 'process.env.NODE_ENV': '"production"' },
   // sql.js ichidagi Node.js qismi brauzerda ishlamaydi va kerak ham emas
-  external: ['node:fs', 'node:path', 'node:crypto', 'node:url', 'fs', 'path'],
+  external: ['node:fs', 'node:path', 'node:crypto', 'node:url', 'node:net', 'fs', 'path'],
 });
 
 const pages = {
   kassa: await page('kassa.html'),
   kitchen: await page('kitchen.html'),
   admin: await page('admin.html'),
+  display: await page('display.html'),
+  courier: await page('courier.html'),
+  site: await page('order.html'),
 };
 
 // Yon panel katta fayllarni to'liq ochmaydi, shuning uchun hammasi gzip bilan siqiladi

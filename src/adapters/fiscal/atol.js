@@ -56,6 +56,8 @@ export function createAtolFiscal({
     openShift: ({ cashier } = {}) => run({ type: 'openShift', operator: operator(cashier) }),
     closeShift: ({ cashier } = {}) => run({ type: 'closeShift', operator: operator(cashier) }),
     xReport: ({ cashier } = {}) => run({ type: 'reportX', operator: operator(cashier) }),
+    cashIn: ({ amount, cashier } = {}) => run({ type: 'cashIn', cashSum: rub(amount), operator: operator(cashier) }),
+    cashOut: ({ amount, cashier } = {}) => run({ type: 'cashOut', cashSum: rub(amount), operator: operator(cashier) }),
     receipt({ type, items, payments, total, cashier }) {
       return run({
         type, // 'sell' (sotuv) yoki 'sellReturn' (qaytarish)
@@ -64,12 +66,13 @@ export function createAtolFiscal({
         items: items.map((it) => ({
           type: 'position',
           name: it.name,
-          price: rub(it.price),
+          // Chegirma bo'lsa narx chegirma bilan (amount = qator jami)
+          price: rub(Math.round(it.sum / it.qty)),
           quantity: it.qty,
           amount: rub(it.sum),
           tax: { type: it.vat || 'none' },
           paymentMethod: 'fullPayment',
-          paymentObject,
+          paymentObject: it.service ? 'service' : paymentObject,
         })),
         payments: payments.map((p) => ({ type: p.type, sum: rub(p.sum) })),
         total: rub(total),

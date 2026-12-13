@@ -71,13 +71,45 @@
     .me-prod:hover { border-color: var(--accent); }
     .me-prod span.num { color: var(--muted); }
     .me-prod.off { opacity: .6; }
-    @media (max-width: 900px) { .pos { grid-template-columns: 1fr 320px; } }
+    .search { display: flex; gap: 8px; padding: 10px 16px 0; background: var(--panel); }
+    .search input { flex: 1; }
+    .tile.stop { opacity: .45; background: #f3f3f3; cursor: not-allowed; }
+    .tile .stopmark { color: var(--danger); font-size: 12px; font-weight: 700; }
+    .tile .mods { font-size: 12px; color: var(--accent); }
+    .line .mods { font-size: 12px; color: var(--muted); }
+    .line.old { background: #fafbfc; }
+    .line .x { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 16px; padding: 0 4px; }
+    .ctx { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+    .ctx .btn { flex: 1; }
+    .sumrow { display: flex; justify-content: space-between; color: var(--muted); }
+    .sumrow.disc { color: var(--ok); }
+    .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .halls { display: flex; gap: 8px; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .tables { padding: 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; overflow-y: auto; align-content: start; }
+    .table-tile { min-height: 110px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); cursor: pointer; padding: 14px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); font: inherit; color: var(--text); }
+    .table-tile b { font-size: 20px; }
+    .table-tile.busy { border-color: var(--warn); background: var(--warn-bg); }
+    .table-tile.cur { outline: 3px solid var(--accent); }
+    .mod-group { margin-bottom: 14px; }
+    .mod-group h4 { margin: 0 0 6px; }
+    .mod-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .mod-opt { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; font: inherit; }
+    .mod-opt.on { border-color: var(--accent); background: #e8f0fe; }
+    .mod-opt .q { float: right; font-weight: 700; color: var(--accent); }
+    .list-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    @media (max-width: 900px) { .pos { grid-template-columns: 1fr 340px; } .seg button { padding: 8px 9px; } }
   </style>
 </head>
 <body>
   <div class="topbar">
     <span class="brand">Kassa<span class="pro">pro</span></span>
     <span class="pill" id="shiftPill">…</span>
+    <div class="seg" id="typeSeg">
+      <button data-type="takeaway" class="on">С собой</button>
+      <button data-type="hall">В зале</button>
+      <button data-type="delivery">Доставка</button>
+    </div>
+    <button class="btn" id="openOrdersBtn">Открытые <span class="badge-n hidden" id="openCount">0</span></button>
     <span class="spacer"></span>
     <span class="muted" id="userName"></span>
     <button class="burger" id="menuBtn" aria-label="Главное меню">
@@ -86,6 +118,7 @@
   </div>
   <div class="pos">
     <div class="menu-side">
+      <div class="search"><input class="input" id="search" placeholder="Поиск блюда или штрихкод…" autocomplete="off"></div>
       <div class="cats" id="cats"></div>
       <div class="grid" id="grid"></div>
       <div class="closed-overlay hidden" id="closedOverlay">
@@ -95,16 +128,25 @@
       </div>
     </div>
     <div class="cart">
-      <div class="cart-head"><h3>Заказ</h3><button class="btn small" id="clearBtn">Очистить</button></div>
+      <div class="cart-head"><h3 id="cartTitle">Новый заказ</h3><button class="btn small" id="clearBtn">Очистить</button></div>
+      <div class="ctx">
+        <button class="btn small" id="custBtn">👤 Гость</button>
+        <button class="btn small" id="discBtn">％ Скидка</button>
+        <button class="btn small hidden" id="tableBtn">Стол</button>
+        <button class="btn small hidden" id="delivBtn">Адрес</button>
+      </div>
       <div class="lines" id="lines"></div>
       <div class="cart-foot">
         <input class="input" id="comment" placeholder="Комментарий для кухни (необязательно)" maxlength="300">
+        <div id="sums"></div>
         <div class="total"><span>Итого</span><span class="num" id="total">0 ₽</span></div>
+        <div class="acts" id="orderActs"></div>
         <div class="pay">
           <button class="btn ok big" data-pay="cash">Наличные</button>
           <button class="btn primary big" data-pay="card">Карта</button>
           <button class="btn primary big" data-pay="sbp">QR</button>
         </div>
+        <button class="btn" id="mixedBtn">Смешанная оплата</button>
       </div>
     </div>
   </div>
@@ -118,7 +160,14 @@
     <div class="mm-body">
       <div class="mm-info card" id="mmInfo"></div>
       <div class="mm-grid">
-        <button class="mm-tile" id="ordersBtn"><b>Заказы смены</b><span>Все заказы, печать чека</span></button>
+        <button class="mm-tile" id="ordersBtn"><b>Заказы смены</b><span>Все заказы, чек, возврат</span></button>
+        <button class="mm-tile" id="tablesTile"><b>Столы</b><span>План зала, открытые счета</span></button>
+        <button class="mm-tile" id="deliveryTile"><b>Доставка</b><span>Курьеры и статусы, онлайн-заказы</span></button>
+        <button class="mm-tile" id="cashOpBtn"><b>Внесение / изъятие</b><span>Размен, инкассация</span></button>
+        <button class="mm-tile" id="stopBtn"><b>Стоп-лист</b><span>Что закончилось</span></button>
+        <button class="mm-tile" id="custTile"><b>Гости</b><span>Поиск, бонусы</span></button>
+        <button class="mm-tile" id="clockBtn"><b>Пришёл / Ушёл</b><span>Учёт рабочего времени</span></button>
+        <a class="mm-tile" id="displayLink" href="/display" target="_blank"><b>Экран гостя</b><span>Открыть на втором мониторе</span></a>
         <button class="mm-tile" id="xBtn"><b>X-отчёт</b><span>Отчёт без закрытия смены</span></button>
         <button class="mm-tile" id="menuEditBtn"><b>Меню</b><span>Категории, блюда и цены</span></button>
         <button class="mm-tile" id="shiftBtn"><b>…</b><span></span></button>
@@ -126,6 +175,17 @@
         <button class="mm-tile" id="logoutBtn"><b>Выход</b><span>Сменить кассира</span></button>
       </div>
     </div>
+  </div>
+  <div class="main-menu hidden" id="tablesView" role="dialog" aria-label="Столы">
+    <div class="topbar">
+      <span class="brand">Kassa<span class="pro">pro</span></span>
+      <h2 style="font-size:18px;margin-left:8px">Столы</h2>
+      <span class="spacer"></span>
+      <span class="muted">Свободный стол — новый заказ, занятый — открыть счёт</span>
+      <button class="btn big" id="tablesClose">← К кассе</button>
+    </div>
+    <div class="halls" id="halls"></div>
+    <div class="tables" id="tablesGrid"></div>
   </div>
   <script type="module" src="/js/kassa.js"></script>
 </body>

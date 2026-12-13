@@ -26,10 +26,11 @@ export const session = {
 };
 
 export class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, data = null) { super(message); this.status = status; this.data = data; }
 }
 
 // opts.token — boshqa xodim nomidan so'rov (masalan, kassada administrator PIN-kodi bilan)
+// Xodimda huquq yo'q bo'lsa (masalan, qaytarish), administrator PIN-kodi so'raladi va so'rov qayta yuboriladi.
 export async function api(method, path, body, opts = {}) {
   const token = opts.token ?? session.token;
   const res = await fetch('/api' + path, {
@@ -37,17 +38,38 @@ export async function api(method, path, body, opts = {}) {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.overridePin ? { 'X-Override-Pin': opts.overridePin } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
+  if (res.status === 403 && data?.code === 'need_permission' && !opts.noOverride) {
+    if (opts.overridePin) toast(data.error, 'error');
+    const pin = await askPin('Нужно разрешение', `«${data.title}» — введите PIN администратора или сотрудника с этим правом.`);
+    if (!pin) throw new ApiError(403, 'Отменено');
+    return api(method, path, body, { ...opts, overridePin: pin });
+  }
   if (res.status === 401 && !path.startsWith('/auth/login') && !opts.token) {
     session.clear();
     location.href = '/?next=' + encodeURIComponent(location.pathname);
     throw new ApiError(401, 'Войдите в систему');
   }
-  if (!res.ok) throw new ApiError(res.status, data?.error || `Ошибка ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, data?.error || `Ошибка ${res.status}`, data);
   return data;
+}
+
+// Matn (CSV) yuklab olish
+export async function download(path, filename) {
+  const res = await fetch('/api' + path, { headers: { Authorization: `Bearer ${session.token}` } });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.error || 'Ошибка');
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // Sahifa ochilganda: kirilmagan bo'lsa — kirish ekraniga.
@@ -56,11 +78,12 @@ export async function requireLogin(roles) {
     location.href = '/?next=' + encodeURIComponent(location.pathname);
     return new Promise(() => {});
   }
-  const { user } = await api('GET', '/auth/me');
+  const { user, perms } = await api('GET', '/auth/me');
   if (user.role !== 'admin' && !roles.includes(user.role)) {
     location.href = '/';
     return new Promise(() => {});
   }
+  user.perms = perms ?? [];
   return user;
 }
 
@@ -79,7 +102,11 @@ export const toKopecks = (rub) => {
 };
 export const rubles = (k) => String((k ?? 0) / 100).replace('.', ',');
 
-export const METHOD = { cash: 'Наличные', card: 'Карта', sbp: 'СБП (QR)', yandex: 'Яндекс' };
+export const METHOD = { cash: 'Наличные', card: 'Карта', sbp: 'СБП (QR)', yandex: 'Яндекс', mixed: 'Смешанная' };
+export const ORDER_TYPE = { takeaway: 'С собой', hall: 'В зале', delivery: 'Доставка' };
+export const SOURCE = { pos: 'Касса', yandex: 'Яндекс', site: 'Сайт' };
+export const DELIVERY = { waiting: 'Ждёт курьера', on_way: 'В пути', delivered: 'Доставлен' };
+export const ROLE = { admin: 'Администратор', cashier: 'Кассир', kitchen: 'Кухня', courier: 'Курьер' };
 export const STATUS = { new: 'Новый', cooking: 'Готовится', ready: 'Готов', done: 'Выдан', cancelled: 'Отменён' };
 
 export const time = (s) => (s ? s.slice(11, 16) : '');
@@ -163,4 +190,53 @@ export function beep() {
     o.start();
     o.stop(ctx.currentTime + 0.5);
   } catch { /* ovoz bo'lmasa ham ishlaydi */ }
+}
+
+// PIN so'rash (ruxsat uchun). Qaytaradi: PIN yoki null.
+export function askPin(title, text = '') {
+  return new Promise((resolve) => {
+    let done = false;
+    const m = modal(`<h2>${esc(title)}</h2>
+      ${text ? `<div class="muted" style="margin-bottom:12px">${esc(text)}</div>` : ''}
+      <label class="field">PIN<input class="input" id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+      <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="ok">Подтвердить</button></div>`,
+    { onClose: () => { if (!done) resolve(null); } });
+    const go = () => {
+      const v = $('#pin', m.el).value.trim();
+      if (!/^\d{4,8}$/.test(v)) return toast('PIN — от 4 до 8 цифр', 'error');
+      done = true;
+      m.close();
+      resolve(v);
+    };
+    $('#ok', m.el).addEventListener('click', go);
+    $('#pin', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
+}
+
+// Matn so'rash (masalan, bekor qilish sababi). options — tez tanlanadigan javoblar.
+export function promptText(title, { label = '', options = [], value = '', required = true } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const m = modal(`<h2>${esc(title)}</h2>
+      ${options.length ? `<div class="chips">${options.map((o) => `<button class="btn small" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
+      <label class="field">${esc(label)}<input class="input" id="txt" value="${esc(value)}" maxlength="200"></label>
+      <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="ok">OK</button></div>`,
+    { onClose: () => { if (!done) resolve(null); } });
+    const go = () => {
+      const v = $('#txt', m.el).value.trim();
+      if (required && !v) return toast('Заполните поле', 'error');
+      done = true;
+      m.close();
+      resolve(v);
+    };
+    $$('[data-o]', m.el).forEach((b) => b.addEventListener('click', () => { $('#txt', m.el).value = b.dataset.o; go(); }));
+    $('#ok', m.el).addEventListener('click', go);
+    $('#txt', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
+}
+
+// Tez-tez chaqiriladigan funksiyani kechiktirish
+export function debounce(fn, ms = 250) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }

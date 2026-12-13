@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Онлайн-заказ</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { padding-bottom: 90px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 16px; text-align: center; }
+    header h1 { font-size: 22px; }
+    .cats { display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto; position: sticky; top: 0; background: var(--bg); z-index: 2; }
+    .cats a { white-space: nowrap; padding: 8px 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--text); text-decoration: none; font-weight: 600; }
+    main { max-width: 760px; margin: 0 auto; padding: 0 14px; }
+    h2 { margin: 18px 0 10px; font-size: 19px; }
+    .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+    .item { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+    .item .row { justify-content: space-between; align-items: center; }
+    .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 16px; display: flex; justify-content: center; }
+    .bar .btn { width: min(560px, 100%); }
+    .opt { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  </style>
+</head>
+<body>
+  <header><h1 id="company">Онлайн-заказ</h1><div class="muted">Заказ на вынос или с доставкой · оплата при получении</div></header>
+  <div class="cats" id="cats"></div>
+  <main id="menu"><div class="empty">Загрузка…</div></main>
+  <div class="bar"><button class="btn primary big" id="cartBtn" disabled>Корзина пуста</button></div>
+  <script type="module">
+    import { api, money, esc, $, $$, toast, modal } from '/js/common.js';
+
+    // Mijozlar uchun ochiq sahifa (kirishsiz). Sozlamalarda "Онлайн-заказ" yoqilgan bo'lishi kerak.
+    let data;
+    const cart = [];
+    try { data = await api('GET', '/public/menu'); } catch (e) {
+      $('#menu').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+      throw e;
+    }
+    $('#company').textContent = data.company;
+    document.title = `${data.company} — онлайн-заказ`;
+    const group = (id) => data.modifierGroups.find((g) => g.id === id);
+    const cats = data.categories.filter((c) => data.products.some((p) => p.categoryId === c.id));
+    $('#cats').innerHTML = cats.map((c) => `<a href="#c${c.id}">${esc(c.name)}</a>`).join('');
+    $('#menu').innerHTML = cats.map((c) => `<h2 id="c${c.id}">${esc(c.name)}</h2><div class="items">
+      ${data.products.filter((p) => p.categoryId === c.id).map((p) => `<div class="item"><b>${esc(p.name)}</b>
+        <div class="row"><span class="num">${money(p.price)}</span><button class="btn primary small" data-p="${p.id}">Добавить</button></div></div>`).join('')}
+      </div>`).join('');
+
+    const total = () => cart.reduce((a, l) => a + l.price * l.qty, 0);
+    const drawBar = () => {
+      const n = cart.reduce((a, l) => a + l.qty, 0);
+      $('#cartBtn').disabled = n === 0;
+      $('#cartBtn').textContent = n ? `Корзина: ${n} шт. · ${money(total())}` : 'Корзина пуста';
+    };
+
+    $$('[data-p]').forEach((b) => b.addEventListener('click', () => {
+      const p = data.products.find((x) => x.id === Number(b.dataset.p));
+      const groups = p.modifierGroupIds.map(group).filter(Boolean);
+      if (!groups.length) { cart.push({ productId: p.id, name: p.name, price: p.price, qty: 1, modifiers: [] }); drawBar(); return toast('Добавлено', 'ok'); }
+      const m = modal(`<h2>${esc(p.name)}</h2>${groups.map((g) => `<div style="margin-bottom:10px"><b>${esc(g.name)}</b> <span class="muted">${g.min ? 'обязательно' : 'по желанию'}${g.max > 1 ? `, до ${g.max}` : ''}</span>
+        ${g.modifiers.map((x, i) => `<label class="opt"><input type="${g.max === 1 ? 'radio' : 'checkbox'}" name="g${g.id}" value="${x.id}" ${g.min === 1 && g.max === 1 && i === 0 ? 'checked' : ''}>
+          ${esc(x.name)} ${x.price ? `<span class="muted">+${money(x.price)}</span>` : ''}</label>`).join('')}</div>`).join('')}
+        <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="add">Добавить</button></div>`);
+      $('#add', m.el).addEventListener('click', () => {
+        const mods = [];
+        for (const g of groups) {
+          const ch = $$(`[name="g${g.id}"]:checked`, m.el).map((i) => g.modifiers.find((x) => x.id === Number(i.value)));
+          if (ch.length < g.min) return toast(`Выберите: ${g.name}`, 'error');
+          if (ch.length > g.max) return toast(`${g.name}: не больше ${g.max}`, 'error');
+          mods.push(...ch.map((x) => ({ id: x.id, name: x.name, price: x.price, qty: 1 })));
+        }
+        cart.push({ productId: p.id, name: p.name, price: p.price + mods.reduce((a, x) => a + x.price, 0), qty: 1, modifiers: mods });
+        m.close();
+        drawBar();
+        toast('Добавлено', 'ok');
+      });
+    }));
+
+    $('#cartBtn').addEventListener('click', () => {
+      const m = modal(`<h2>Ваш заказ</h2><div id="lines"></div>
+        <div class="seg" style="margin:12px 0"><button data-t="takeaway" class="on">Заберу сам</button><button data-t="delivery">Доставка</button></div>
+        <label class="field">Имя<input class="input" id="nm" autocomplete="name"></label>
+        <label class="field">Телефон<input class="input" id="ph" inputmode="tel" autocomplete="tel" placeholder="+7"></label>
+        <label class="field hidden" id="adrw">Адрес<input class="input" id="adr" autocomplete="street-address"></label>
+        <label class="field">Комментарий<input class="input" id="cm"></label>
+        <div class="total num" style="margin-top:12px;font-size:20px;font-weight:700" id="sum"></div>
+        <div class="actions"><button class="btn" data-close>Назад</button><button class="btn primary big" id="send">Заказать</button></div>`);
+      let type = 'takeaway';
+      const draw = () => {
+        $('#lines', m.el).innerHTML = cart.map((l, i) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #e3e6ea">
+          <span>${esc(l.name)}${l.modifiers.length ? `<div class="muted" style="font-size:13px">${esc(l.modifiers.map((x) => x.name).join(', '))}</div>` : ''}</span>
+          <span class="num">${l.qty} × ${money(l.price)} <button class="btn small" data-rm="${i}">✕</button></span></div>`).join('');
+        $('#sum', m.el).textContent = `Итого: ${money(total() + (type === 'delivery' ? data.deliveryFee : 0))}${type === 'delivery' && data.deliveryFee ? ` (доставка ${money(data.deliveryFee)})` : ''}`;
+        $$('[data-rm]', m.el).forEach((b) => b.addEventListener('click', () => { cart.splice(Number(b.dataset.rm), 1); drawBar(); if (!cart.length) m.close(); else draw(); }));
+      };
+      $$('[data-t]', m.el).forEach((b) => b.addEventListener('click', () => {
+        type = b.dataset.t;
+        $$('[data-t]', m.el).forEach((x) => x.classList.toggle('on', x === b));
+        $('#adrw', m.el).classList.toggle('hidden', type !== 'delivery');
+        draw();
+      }));
+      draw();
+      $('#send', m.el).addEventListener('click', async () => {
+        const body = {
+          name: $('#nm', m.el).value, phone: $('#ph', m.el).value, address: $('#adr', m.el).value, comment: $('#cm', m.el).value, orderType: type,
+          items: cart.map((l) => ({ productId: l.productId, qty: l.qty, modifiers: l.modifiers.map((x) => ({ id: x.id })) })),
+        };
+        if (!body.phone.trim()) return toast('Укажите телефон', 'error');
+        try {
+          const r = await api('POST', '/public/orders', body);
+          cart.length = 0;
+          drawBar();
+          m.close();
+          modal(`<h2>Спасибо! Заказ №${r.number} принят</h2><div>Сумма: <b>${money(r.total)}</b>, оплата при получении.</div>
+            <div class="muted" style="margin-top:8px">Мы позвоним, если будут вопросы.</div><div class="actions"><button class="btn primary" data-close>OK</button></div>`);
+        } catch (e) { toast(e.message, 'error'); }
+      });
+    });
+  </script>
+</body>
+</html>

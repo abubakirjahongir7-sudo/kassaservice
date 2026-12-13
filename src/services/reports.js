@@ -16,52 +16,99 @@ function lastDayOfMonth(month) {
   return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
 }
 
+// ABC tahlil: tushumning 80% i — A, keyingi 15% — B, qolgani — C
+function abc(products) {
+  const total = products.reduce((a, p) => a + p.sum, 0) || 1;
+  let acc = 0;
+  return products.map((p) => {
+    acc += p.sum;
+    const share = acc / total;
+    return { ...p, share: Math.round((p.sum / total) * 1000) / 10, abc: share <= 0.8 ? 'A' : share <= 0.95 ? 'B' : 'C' };
+  });
+}
+
 export function createReports(db) {
   function range(from, to, { perDay = false } = {}) {
     checkDate(from, 'с'); checkDate(to, 'по');
     if (from > to) throw badRequest('Дата «с» позже даты «по»');
-    const day = 'substr(created_at, 1, 10)';
+    const day = 'substr(paid_at, 1, 10)';
     const paid = `payment_status = 'paid' AND ${day} BETWEEN ? AND ?`;
 
-    const totals = db.prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS sum FROM orders WHERE ${paid}`).get(from, to);
+    const totals = db.prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS sum, COALESCE(SUM(discount_total), 0) AS disc,
+              COALESCE(SUM(bonus_used), 0) AS bonus, COALESCE(SUM(delivery_fee), 0) AS delivery, COALESCE(SUM(guests), 0) AS guests
+       FROM orders WHERE ${paid}`,
+    ).get(from, to);
     const byMethod = { cash: 0, card: 0, sbp: 0, yandex: 0 };
-    for (const r of db.prepare(`SELECT payment_method AS m, SUM(total) AS s FROM orders WHERE ${paid} GROUP BY payment_method`).all(from, to)) {
-      byMethod[r.m] = r.s;
-    }
-    const bySource = { pos: 0, yandex: 0 };
-    for (const r of db.prepare(`SELECT source AS s, SUM(total) AS t FROM orders WHERE ${paid} GROUP BY source`).all(from, to)) {
-      bySource[r.s] = r.t;
-    }
+    for (const r of db.prepare(
+      `SELECT p.method AS m, SUM(p.amount) AS s FROM order_payments p JOIN orders o ON o.id = p.order_id
+       WHERE p.amount > 0 AND o.payment_status = 'paid' AND substr(o.paid_at, 1, 10) BETWEEN ? AND ? GROUP BY p.method`,
+    ).all(from, to)) byMethod[r.m] = r.s;
+    const bySource = { pos: 0, yandex: 0, site: 0 };
+    for (const r of db.prepare(`SELECT source AS s, SUM(total) AS t FROM orders WHERE ${paid} GROUP BY source`).all(from, to)) bySource[r.s] = r.t;
+    const byType = { takeaway: 0, hall: 0, delivery: 0 };
+    for (const r of db.prepare(`SELECT order_type AS s, SUM(total) AS t FROM orders WHERE ${paid} GROUP BY order_type`).all(from, to)) byType[r.s] = r.t;
+    const byCashier = db.prepare(
+      `SELECT COALESCE(u.name, 'Без кассира') AS name, COUNT(*) AS cnt, SUM(o.total) AS sum FROM orders o
+       LEFT JOIN users u ON u.id = o.cashier_id WHERE o.payment_status = 'paid' AND substr(o.paid_at, 1, 10) BETWEEN ? AND ?
+       GROUP BY o.cashier_id ORDER BY sum DESC`,
+    ).all(from, to).map((r) => ({ name: r.name, count: r.cnt, sum: r.sum, average: Math.round(r.sum / r.cnt) }));
     const refunds = db.prepare(
       `SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS sum FROM orders
        WHERE payment_status = 'refunded' AND substr(refunded_at, 1, 10) BETWEEN ? AND ?`,
     ).get(from, to);
-    const products = db.prepare(
-      `SELECT i.name, SUM(i.qty) AS qty, SUM(i.sum) AS sum FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE o.payment_status = 'paid' AND substr(o.created_at, 1, 10) BETWEEN ? AND ?
+    const cancelled = db.prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(subtotal), 0) AS sum FROM orders
+       WHERE status = 'cancelled' AND payment_status = 'unpaid' AND substr(cancelled_at, 1, 10) BETWEEN ? AND ?`,
+    ).get(from, to);
+    // Taomlar: sotilgan soni, tushum (chegirma bilan), tannarx, marja
+    const products = abc(db.prepare(
+      `SELECT i.name, SUM(i.qty) AS qty, SUM(i.sum - i.discount) AS sum, SUM(i.cost * i.qty) AS cost
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+       WHERE o.payment_status = 'paid' AND substr(o.paid_at, 1, 10) BETWEEN ? AND ?
        GROUP BY i.name ORDER BY sum DESC`,
-    ).all(from, to).map((r) => ({ name: r.name, qty: r.qty, sum: r.sum }));
+    ).all(from, to).map((r) => ({
+      name: r.name, qty: r.qty, sum: r.sum, cost: r.cost, margin: r.sum - r.cost,
+      foodCost: r.sum ? Math.round((r.cost / r.sum) * 1000) / 10 : 0,
+    })));
     const byHour = db.prepare(
-      `SELECT CAST(substr(created_at, 12, 2) AS INTEGER) AS hour, COUNT(*) AS cnt, SUM(total) AS sum
+      `SELECT CAST(substr(paid_at, 12, 2) AS INTEGER) AS hour, COUNT(*) AS cnt, SUM(total) AS sum
        FROM orders WHERE ${paid} GROUP BY hour ORDER BY hour`,
     ).all(from, to).map((r) => ({ hour: r.hour, count: r.cnt, sum: r.sum }));
     const exp = db.prepare('SELECT COALESCE(SUM(amount), 0) AS sum FROM expenses WHERE date BETWEEN ? AND ?').get(from, to).sum;
     const expByCategory = db.prepare(
       'SELECT category, SUM(amount) AS sum FROM expenses WHERE date BETWEEN ? AND ? GROUP BY category ORDER BY sum DESC',
     ).all(from, to).map((r) => ({ category: r.category, sum: r.sum }));
+    const costTotal = products.reduce((a, p) => a + p.cost, 0);
+    const writeoffs = -db.prepare(
+      `SELECT COALESCE(SUM(qty * cost), 0) AS s FROM stock_moves
+       WHERE kind IN ('writeoff','inventory') AND qty < 0 AND substr(created_at, 1, 10) BETWEEN ? AND ?`,
+    ).get(from, to).s;
 
     const report = {
       from, to,
       revenue: totals.sum,
       ordersCount: totals.cnt,
       averageCheck: totals.cnt ? Math.round(totals.sum / totals.cnt) : 0,
+      guests: totals.guests,
+      discounts: totals.disc,
+      bonusUsed: totals.bonus,
+      deliveryFees: totals.delivery,
       byMethod,
       bySource,
+      byType,
+      byCashier,
       refunds: { count: refunds.cnt, sum: refunds.sum },
+      cancelled: { count: cancelled.cnt, sum: cancelled.sum },
       products,
       byHour,
+      costTotal,
+      foodCost: totals.sum ? Math.round((costTotal / totals.sum) * 1000) / 10 : 0,
+      writeoffs: Math.round(writeoffs),
       expenses: exp,
       expensesByCategory: expByCategory,
+      // Foyda = tushum - tannarx (texkarta bo'lsa) - xarajatlar
+      grossProfit: totals.sum - costTotal,
       profit: totals.sum - exp,
     };
 
@@ -84,6 +131,16 @@ export function createReports(db) {
     return report;
   }
 
+  // CSV (Excel'da ochiladi: ';' ajratuvchi, UTF-8 BOM)
+  function csv(rows) {
+    const cell = (v) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[";\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    return '\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+  }
+  const rub = (k) => ((k ?? 0) / 100).toFixed(2).replace('.', ',');
+
   return {
     daily: (date) => range(checkDate(date, 'день'), date),
     monthly(month) {
@@ -91,6 +148,30 @@ export function createReports(db) {
       return { month, ...range(`${month}-01`, lastDayOfMonth(month), { perDay: true }) };
     },
     range: (from, to) => range(from, to, { perDay: true }),
+
+    exportCsv(kind, from, to) {
+      checkDate(from, 'с'); checkDate(to, 'по');
+      if (kind === 'products') {
+        const r = range(from, to);
+        return csv([['Блюдо', 'Кол-во', 'Выручка, ₽', 'Себестоимость, ₽', 'Маржа, ₽', 'Фудкост, %', 'ABC'],
+          ...r.products.map((p) => [p.name, p.qty, rub(p.sum), rub(p.cost), rub(p.margin), String(p.foodCost).replace('.', ','), p.abc])]);
+      }
+      if (kind === 'days') {
+        const r = range(from, to, { perDay: true });
+        return csv([['Дата', 'Заказов', 'Выручка, ₽', 'Расходы, ₽', 'Прибыль, ₽'],
+          ...r.days.map((d) => [d.date, d.ordersCount, rub(d.revenue), rub(d.expenses), rub(d.profit)])]);
+      }
+      if (kind === 'orders') {
+        const rows = db.prepare(
+          `SELECT o.*, u.name AS cashier FROM orders o LEFT JOIN users u ON u.id = o.cashier_id
+           WHERE substr(o.created_at, 1, 10) BETWEEN ? AND ? ORDER BY o.id`,
+        ).all(from, to);
+        return csv([['Дата', '№', 'Источник', 'Тип', 'Статус', 'Оплата', 'Способ', 'Сумма без скидки, ₽', 'Скидка, ₽', 'Бонусы, ₽', 'Итого, ₽', 'Кассир', 'Причина отмены/возврата'],
+          ...rows.map((o) => [o.created_at, o.number, o.source, o.order_type, o.status, o.payment_status, o.payment_method ?? '',
+            rub(o.subtotal), rub(o.discount_total), rub(o.bonus_used), rub(o.total), o.cashier ?? '', o.cancel_reason ?? o.refund_reason ?? ''])]);
+      }
+      throw badRequest('Неизвестный отчёт');
+    },
   };
 }
 

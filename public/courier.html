@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Курьер — Kassapro</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .wrap { max-width: 640px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .card h3 { margin-bottom: 6px; }
+    .card .btn { width: 100%; margin-top: 10px; }
+    a.tel { color: var(--accent); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="brand">Kassa<span class="pro">pro</span> <span style="font-weight:500;opacity:.7">· Курьер</span></span>
+    <span class="spacer"></span>
+    <span class="muted" id="userName"></span>
+    <button class="btn" id="logoutBtn">Выход</button>
+  </div>
+  <div class="wrap" id="list"></div>
+  <script type="module">
+    import { api, requireLogin, logout, money, esc, $, $$, toast, listen, DELIVERY, time } from '/js/common.js';
+
+    // Kuryer telefoni: o'ziga biriktirilgan yetkazishlar, "Yo'lda" / "Yetkazildi" tugmalari.
+    const user = await requireLogin(['courier']);
+    $('#userName').textContent = user.name;
+    $('#logoutBtn').addEventListener('click', logout);
+
+    async function load() {
+      const list = (await api('GET', '/delivery')).filter((o) => o.deliveryStatus !== 'delivered');
+      $('#list').innerHTML = list.length ? list.map((o) => `<div class="card">
+          <h3>№${o.number} · ${esc(DELIVERY[o.deliveryStatus])}</h3>
+          <div><b>${esc(o.deliveryAddress ?? '')}</b></div>
+          <div>${esc(o.clientName ?? '')} ${o.clientPhone ? `<a class="tel" href="tel:+${esc(o.clientPhone)}">+${esc(o.clientPhone)}</a>` : ''}</div>
+          <div class="muted">${o.items.map((i) => `${esc(i.name)} × ${i.qty}`).join(', ')}</div>
+          <div class="num" style="margin-top:6px">К оплате: <b>${o.paymentStatus === 'paid' ? 'оплачено' : money(o.total)}</b> · заказ в ${time(o.createdAt)}</div>
+          ${o.deliveryStatus === 'waiting' ? `<button class="btn primary big" data-s="on_way" data-id="${o.id}">Забрал, еду</button>` : ''}
+          ${o.deliveryStatus === 'on_way' ? `<button class="btn ok big" data-s="delivered" data-id="${o.id}">Доставлено</button>` : ''}
+        </div>`).join('') : '<div class="card muted">Назначенных доставок нет</div>';
+      $$('[data-s]').forEach((b) => b.addEventListener('click', async () => {
+        try { await api('PATCH', `/delivery/${b.dataset.id}`, { status: b.dataset.s }); load(); } catch (e) { toast(e.message, 'error'); }
+      }));
+    }
+    await load();
+    listen({ order: () => load().catch(() => {}) });
+  </script>
+</body>
+</html>

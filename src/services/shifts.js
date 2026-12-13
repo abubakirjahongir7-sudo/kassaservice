@@ -2,7 +2,8 @@
 // 54-FZ bo'yicha smena 24 soatdan oshmasligi kerak — kassa ekranida ogohlantirish chiqadi.
 import { conflict } from '../errors.js';
 import { now, tx } from '../sql.js';
-import { kopecks } from '../money.js';
+import { kopecks, optionalText } from '../money.js';
+import { badRequest } from '../errors.js';
 
 const METHODS = ['cash', 'card', 'sbp', 'yandex'];
 const MAX_SHIFT_HOURS = 24;
@@ -12,21 +13,32 @@ function emptyByMethod() {
 }
 
 export function shiftSummary(db, shift) {
-  const sales = db.prepare(
-    `SELECT payment_method AS method, COUNT(*) AS cnt, SUM(total) AS sum FROM orders
-     WHERE shift_id = ? AND payment_status IN ('paid','refunded') GROUP BY payment_method`,
+  // To'lovlar jadvalidan: musbat — sotuv, manfiy — qaytarish (aralash to'lov ham to'g'ri hisoblanadi)
+  const rows = db.prepare(
+    `SELECT method, SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS sales,
+            SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) AS refunds
+     FROM order_payments WHERE shift_id = ? GROUP BY method`,
   ).all(shift.id);
-  const refunds = db.prepare(
-    `SELECT payment_method AS method, COUNT(*) AS cnt, SUM(total) AS sum FROM orders
-     WHERE refund_shift_id = ? AND payment_status = 'refunded' GROUP BY payment_method`,
-  ).all(shift.id);
+  const counts = db.prepare(
+    `SELECT COUNT(DISTINCT CASE WHEN amount > 0 THEN order_id END) AS sales,
+            COUNT(DISTINCT CASE WHEN amount < 0 THEN order_id END) AS refunds
+     FROM order_payments WHERE shift_id = ?`,
+  ).get(shift.id);
+  const ops = db.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount END), 0) AS cin,
+            COALESCE(SUM(CASE WHEN kind = 'out' THEN amount END), 0) AS cout FROM cash_ops WHERE shift_id = ?`,
+  ).get(shift.id);
+  const disc = db.prepare(
+    `SELECT COALESCE(SUM(discount_total), 0) AS d, COALESCE(SUM(bonus_used), 0) AS b FROM orders
+     WHERE shift_id = ? AND payment_status IN ('paid','refunded')`,
+  ).get(shift.id);
+  const cancelled = db.prepare(
+    "SELECT COUNT(*) AS c FROM orders WHERE shift_id = ? AND status = 'cancelled' AND payment_status = 'unpaid'",
+  ).get(shift.id).c;
 
   const salesByMethod = emptyByMethod();
   const refundsByMethod = emptyByMethod();
-  let salesCount = 0;
-  let refundsCount = 0;
-  for (const r of sales) { salesByMethod[r.method] = r.sum; salesCount += r.cnt; }
-  for (const r of refunds) { refundsByMethod[r.method] = r.sum; refundsCount += r.cnt; }
+  for (const r of rows) { salesByMethod[r.method] = r.sales; refundsByMethod[r.method] = r.refunds; }
   const salesTotal = Object.values(salesByMethod).reduce((a, b) => a + b, 0);
   const refundsTotal = Object.values(refundsByMethod).reduce((a, b) => a + b, 0);
 
@@ -36,15 +48,20 @@ export function shiftSummary(db, shift) {
     openedAt: shift.opened_at,
     closedAt: shift.closed_at,
     cashStart: shift.cash_start,
-    salesCount,
+    salesCount: counts.sales,
     salesTotal,
     salesByMethod,
-    refundsCount,
+    refundsCount: counts.refunds,
     refundsTotal,
     refundsByMethod,
     netTotal: salesTotal - refundsTotal,
+    cashIn: ops.cin,
+    cashOut: ops.cout,
+    discounts: disc.d,
+    bonusUsed: disc.b,
+    cancelledCount: cancelled,
     // Kassa qutisidagi naqd pul
-    cashInDrawer: shift.cash_start + salesByMethod.cash - refundsByMethod.cash,
+    cashInDrawer: shift.cash_start + salesByMethod.cash - refundsByMethod.cash + ops.cin - ops.cout,
   };
 }
 
@@ -105,6 +122,30 @@ export function createShifts(ctx) {
         .run(closedAt, user.id, JSON.stringify(report), shift.id);
       ctx.bus.emit('shift', { open: false, number: shift.number });
       return { report };
+    },
+
+    // Kassaga pul kiritish (размен) yoki olish (inkassatsiya)
+    async cashOp({ kind, amount, comment } = {}, user) {
+      const shift = current();
+      if (!shift) throw conflict('Смена не открыта');
+      if (!['in', 'out'].includes(kind)) throw badRequest('Внесение или изъятие?');
+      const sum = kopecks(amount, 'сумма', { allowZero: false });
+      if (kind === 'out' && sum > shiftSummary(db, shift).cashInDrawer) throw badRequest('В кассе нет столько наличных');
+      let fiscal;
+      try {
+        fiscal = await ctx.adapters().fiscal[kind === 'in' ? 'cashIn' : 'cashOut']({ amount: sum, cashier: user.name });
+      } catch (err) {
+        throw conflict('Касса (ФР) не приняла операцию: ' + err.message);
+      }
+      db.prepare('INSERT INTO cash_ops (shift_id, kind, amount, comment, user_id, fiscal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(shift.id, kind, sum, optionalText(comment), user.id, JSON.stringify(fiscal), now());
+      return { ok: true, shift: view(current()) };
+    },
+
+    cashOps(shiftId) {
+      return db.prepare(
+        `SELECT c.*, u.name AS user FROM cash_ops c LEFT JOIN users u ON u.id = c.user_id WHERE c.shift_id = ? ORDER BY c.id`,
+      ).all(shiftId).map((c) => ({ id: c.id, kind: c.kind, amount: c.amount, comment: c.comment, user: c.user, createdAt: c.created_at }));
     },
 
     list({ limit = 60 } = {}) {

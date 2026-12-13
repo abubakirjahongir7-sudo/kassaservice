@@ -1,11 +1,12 @@
 // Admin panel: bugungi holat, buyurtmalar, menyu, hisobotlar, xarajatlar, smenalar, xodimlar, sozlamalar.
 import {
-  api, requireLogin, logout, money, toKopecks, rubles, esc, $, $$, toast, modal, confirmBox,
-  METHOD, STATUS, time, dateTime, todayStr,
+  api, requireLogin, logout, money, toKopecks, rubles, esc, $, $$, toast, modal, confirmBox, promptText, download,
+  METHOD, STATUS, ORDER_TYPE, SOURCE, ROLE, time, dateTime, todayStr,
 } from '/js/common.js';
+import { pageTables, pageModifiers, pageDiscounts, pageCustomers, pageStock, recipeEditor } from '/js/admin-cafe.js';
 
 const main = $('#main');
-const ROLE = { admin: 'Администратор', cashier: 'Кассир', kitchen: 'Кухня' };
+const STATION = { kitchen: 'Кухня', bar: 'Бар', none: 'Не готовится' };
 const VAT = { none: 'Без НДС', vat0: '0%', vat5: '5%', vat7: '7%', vat10: '10%', vat20: '20%', vat22: '22%' };
 
 function tile(label, value, extra = '') {
@@ -17,11 +18,18 @@ function methodTable(byMethod) {
     `<tr><td>${esc(METHOD[m])}</td><td class="r num">${money(v)}</td></tr>`).join('')}</tbody></table>`;
 }
 
-function productsTable(products, limit = 1000) {
+function productsTable(products, limit = 1000, full = false) {
   if (!products.length) return '<div class="muted">Нет продаж</div>';
-  return `<table class="table"><thead><tr><th>Блюдо</th><th class="r">Кол-во</th><th class="r">Сумма</th></tr></thead><tbody>
-    ${products.slice(0, limit).map((p) => `<tr><td>${esc(p.name)}</td><td class="r num">${p.qty}</td><td class="r num">${money(p.sum)}</td></tr>`).join('')}
+  return `<table class="table"><thead><tr><th>Блюдо</th><th class="r">Кол-во</th><th class="r">Сумма</th>
+    ${full ? '<th class="r">Себест.</th><th class="r">Маржа</th><th class="r">Фудкост</th><th>ABC</th>' : ''}</tr></thead><tbody>
+    ${products.slice(0, limit).map((p) => `<tr><td>${esc(p.name)}</td><td class="r num">${p.qty}</td><td class="r num">${money(p.sum)}</td>
+      ${full ? `<td class="r num">${p.cost ? money(p.cost) : '—'}</td><td class="r num">${p.cost ? money(p.margin) : '—'}</td>
+      <td class="r num ${p.foodCost > 40 ? 'neg' : ''}">${p.cost ? `${p.foodCost}%` : '—'}</td><td><span class="pill ${p.abc === 'A' ? 'ok' : p.abc === 'B' ? 'warn' : ''}">${p.abc}</span></td>` : ''}</tr>`).join('')}
   </tbody></table>`;
+}
+
+function kvTable(obj, labels) {
+  return `<table class="table"><tbody>${Object.entries(obj).map(([k, v]) => `<tr><td>${esc(labels[k] ?? k)}</td><td class="r num">${money(v)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 // Bitta seriyali ustunli diagramma (kunlar bo'yicha tushum). Ustiga sichqoncha olib borilsa — aniq qiymat.
@@ -62,10 +70,14 @@ function wireChart(root, points) {
 
 // ===================== Bugun =====================
 async function pageOverview() {
-  const [r, shift] = await Promise.all([
+  const [r, shift, ings, onShift, open] = await Promise.all([
     api('GET', `/reports/daily?date=${todayStr()}`),
     api('GET', '/shifts/current').then((x) => x.shift),
+    api('GET', '/ingredients'),
+    api('GET', '/timeclock'),
+    api('GET', '/orders/open'),
   ]);
+  const low = ings.filter((i) => i.low);
   main.innerHTML = `<h1>Сегодня, ${todayStr().split('-').reverse().join('.')}</h1>
     <div class="tiles">
       ${tile('Выручка', money(r.revenue))}
@@ -79,7 +91,10 @@ async function pageOverview() {
         ? `<span class="pill ${shift.overdue ? 'danger' : 'ok'}">Смена №${shift.number} открыта с ${time(shift.openedAt)} (${esc(shift.openedBy ?? '')})</span>
            <span class="muted" style="margin-left:10px">Наличных в кассе: <b class="num">${money(shift.cashInDrawer)}</b></span>`
         : '<span class="pill danger">Смена закрыта</span>'}
+      <span class="muted" style="margin-left:10px">Открытых счетов: <b>${open.length}</b></span>
     </div>
+    ${low.length ? `<div class="section card" style="border-color:#f1c4c4"><b class="neg">Заканчивается на складе:</b> ${low.map((i) => esc(i.name)).join(', ')}</div>` : ''}
+    <div class="section card"><b>Сейчас на работе:</b> ${onShift.map((u) => `${esc(u.name)} (с ${time(u.since)})`).join(', ') || '<span class="muted">никто не отметился</span>'}</div>
     <div class="two">
       <div class="section"><h3>По способу оплаты</h3>${methodTable(r.byMethod)}</div>
       <div class="section"><h3>Популярные блюда</h3>${productsTable(r.products, 10)}</div>
@@ -92,7 +107,7 @@ async function pageOrders() {
     <div class="toolbar">
       <label class="field">С<input type="date" class="input" id="from" value="${todayStr()}"></label>
       <label class="field">По<input type="date" class="input" id="to" value="${todayStr()}"></label>
-      <label class="field">Источник<select class="input" id="src"><option value="">Все</option><option value="pos">Касса</option><option value="yandex">Яндекс</option></select></label>
+      <label class="field">Источник<select class="input" id="src"><option value="">Все</option><option value="pos">Касса</option><option value="yandex">Яндекс</option><option value="site">Сайт</option></select></label>
       <button class="btn primary" id="show">Показать</button>
     </div>
     <div id="list"></div>`;
@@ -103,15 +118,17 @@ async function pageOrders() {
     $('#list').innerHTML = orders.length ? `<table class="table"><thead><tr>
       <th>№</th><th>Дата</th><th>Состав</th><th>Оплата</th><th class="r">Сумма</th><th>Статус</th><th>Чек</th><th>Кассир</th><th></th></tr></thead><tbody>
       ${orders.map((o) => `<tr>
-        <td><b>${o.number}</b>${o.source === 'yandex' ? ' <span class="pill yandex">Яндекс</span>' : ''}</td>
+        <td><b>${o.number}</b>${o.source !== 'pos' ? ` <span class="pill ${o.source === 'yandex' ? 'yandex' : 'site'}">${esc(SOURCE[o.source])}</span>` : ''}
+          <div class="muted">${esc(ORDER_TYPE[o.orderType])}${o.tableName ? ' · ' + esc(o.tableName) : ''}</div></td>
         <td class="num">${dateTime(o.createdAt)}</td>
-        <td>${o.items.map((i) => `${esc(i.name)} × ${i.qty}`).join('<br>')}${o.comment ? `<div class="muted">${esc(o.comment)}</div>` : ''}</td>
-        <td>${esc(METHOD[o.paymentMethod] ?? '')}</td>
-        <td class="r num">${money(o.total)}</td>
-        <td>${o.paymentStatus === 'refunded' ? '<span class="pill danger">Возврат</span>' : esc(STATUS[o.status])}</td>
+        <td>${o.items.map((i) => `${esc(i.name)} × ${i.qty}${i.modifiers.length ? ` <span class="muted">(${esc(i.modifiers.map((x) => x.name).join(', '))})</span>` : ''}`).join('<br>')}${o.comment ? `<div class="muted">${esc(o.comment)}</div>` : ''}</td>
+        <td>${o.paymentStatus === 'unpaid' ? '<span class="pill warn">Не оплачен</span>' : esc(METHOD[o.paymentMethod] ?? '')}${o.customer ? `<div class="muted">${esc(o.customer.name ?? o.customer.phone)}</div>` : ''}</td>
+        <td class="r num">${money(o.total)}${o.discountTotal || o.bonusUsed ? `<div class="muted">скидка ${money(o.discountTotal + o.bonusUsed)}</div>` : ''}</td>
+        <td>${o.paymentStatus === 'refunded' ? `<span class="pill danger">Возврат</span><div class="muted">${esc(o.refundReason ?? '')}</div>`
+          : o.status === 'cancelled' ? `<span class="pill danger">Отменён</span><div class="muted">${esc(o.cancelReason ?? '')}</div>` : esc(STATUS[o.status])}</td>
         <td>${o.fiscal?.ok ? `✓ ФД ${esc(o.fiscal.fiscalDocumentNumber ?? '')}` : o.fiscal ? `<span class="neg">${esc(o.fiscal.error ?? 'ошибка')}</span>` : '—'}</td>
         <td>${esc(o.cashier ?? '')}</td>
-        <td>${o.source === 'pos' && o.paymentStatus === 'paid' ? `<button class="btn small danger" data-refund="${o.id}">Возврат</button>` : ''}</td>
+        <td>${o.source !== 'yandex' && o.paymentStatus === 'paid' ? `<button class="btn small danger" data-refund="${o.id}">Возврат</button>` : ''}</td>
       </tr>`).join('')}</tbody></table>` : '<div class="card muted">Заказов нет</div>';
     $$('[data-refund]').forEach((b) => b.addEventListener('click', () => refund(Number(b.dataset.refund), load)));
   };
@@ -122,12 +139,12 @@ async function pageOrders() {
 async function refund(id, reload) {
   const o = await api('GET', `/orders/${id}`);
   const cfg = await api('GET', '/payments/config');
-  const manualCard = o.paymentMethod === 'card' && cfg.terminal.requiresConfirmation;
-  const text = `Вернуть ${money(o.total)} по заказу №${o.number} (${METHOD[o.paymentMethod]})?` +
-    (manualCard ? ' Сначала сделайте возврат на терминале.' : '');
-  if (!(await confirmBox(text, { ok: manualCard ? 'Возврат на терминале сделан' : 'Сделать возврат', danger: true }))) return;
+  const manualCard = o.payments.some((p) => p.method === 'card') && cfg.terminal.requiresConfirmation;
+  const reason = await promptText(`Возврат ${money(o.total)} по заказу №${o.number} (${METHOD[o.paymentMethod]})`, { label: 'Причина возврата', options: ['Гость недоволен', 'Ошибка кассира', 'Блюдо не приготовлено'] });
+  if (!reason) return;
+  if (manualCard && !(await confirmBox('Сначала сделайте возврат на терминале. Сделан?', { ok: 'Возврат на терминале сделан', danger: true }))) return;
   try {
-    const r = await api('POST', `/orders/${id}/refund`, { terminalConfirmed: manualCard });
+    const r = await api('POST', `/orders/${id}/refund`, { terminalConfirmed: manualCard, reason });
     toast(r.fiscal && !r.fiscal.ok ? `Возврат сделан, но чек не напечатан: ${r.fiscal.error}` : 'Возврат выполнен', r.fiscal && !r.fiscal.ok ? 'error' : '');
     await reload();
   } catch (e) { toast(e.message, 'error'); }
@@ -135,10 +152,10 @@ async function refund(id, reload) {
 
 // ===================== Menyu =====================
 async function pageMenu() {
-  const { categories, products } = await api('GET', '/menu?all=1');
+  const { categories, products, modifierGroups } = await api('GET', '/menu?all=1');
   const catName = (id) => categories.find((c) => c.id === id)?.name ?? '—';
   main.innerHTML = `<h1>Меню</h1>
-    <div class="two">
+    <div style="display:grid;grid-template-columns:minmax(260px,1fr) 2.2fr;gap:16px">
       <div class="section">
         <div class="toolbar"><h3 style="flex:1">Категории</h3><button class="btn primary" id="addCat">+ Категория</button></div>
         <table class="table"><thead><tr><th>Название</th><th class="r">Порядок</th><th>На кассе</th><th></th></tr></thead><tbody>
@@ -148,10 +165,13 @@ async function pageMenu() {
       </div>
       <div class="section">
         <div class="toolbar"><h3 style="flex:1">Блюда</h3><button class="btn primary" id="addProd">+ Блюдо</button></div>
-        <table class="table"><thead><tr><th>Название</th><th>Категория</th><th class="r">Цена</th><th>НДС</th><th>В продаже</th><th></th></tr></thead><tbody>
-        ${products.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(catName(p.categoryId))}</td><td class="r num">${money(p.price)}</td><td>${VAT[p.vat] ?? p.vat}</td>
-          <td>${p.active ? 'Да' : '<span class="muted">Нет</span>'}</td>
-          <td class="r"><button class="btn small" data-prod="${p.id}">Изменить</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Нет блюд</td></tr>'}
+        <table class="table"><thead><tr><th>Название</th><th>Категория</th><th class="r">Цена</th><th class="r">Себест.</th><th>Цех</th><th>В продаже</th><th></th></tr></thead><tbody>
+        ${products.map((p) => `<tr><td>${esc(p.name)}${p.modifierGroupIds.length ? `<div class="muted">+ ${esc(p.modifierGroupIds.map((g) => modifierGroups.find((x) => x.id === g)?.name).join(', '))}</div>` : ''}</td>
+          <td>${esc(catName(p.categoryId))}</td><td class="r num">${money(p.price)}</td>
+          <td class="r num">${p.cost ? `${money(p.cost)}<div class="muted ${p.cost / p.price > 0.4 ? 'neg' : ''}">${Math.round((p.cost / p.price) * 100)}%</div>` : '<span class="muted">—</span>'}</td>
+          <td>${STATION[p.station]}</td>
+          <td>${p.active ? (p.stop ? '<span class="pill danger">Стоп</span>' : 'Да') : '<span class="muted">Нет</span>'}</td>
+          <td class="r" style="white-space:nowrap"><button class="btn small" data-rec="${p.id}">Техкарта</button> <button class="btn small" data-prod="${p.id}">Изменить</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Нет блюд</td></tr>'}
         </tbody></table>
       </div>
     </div>`;
@@ -191,7 +211,15 @@ async function pageMenu() {
           <label class="field" style="flex:1">НДС<select class="input" id="v">${Object.entries(VAT).map(([k, v]) => `<option value="${k}" ${(p?.vat ?? 'none') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="field" style="width:100px">Порядок<input class="input" id="s" type="number" value="${p?.sort ?? 0}"></label>
         </div>
-        ${p ? `<label><input type="checkbox" id="a" ${p.active ? 'checked' : ''}> В продаже (видно на кассе)</label>` : ''}
+        <div class="row">
+          <label class="field" style="flex:1">Цех (куда идёт заказ)<select class="input" id="st">${Object.entries(STATION).map(([k, v]) => `<option value="${k}" ${(p?.station ?? 'kitchen') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field" style="width:130px">Готовится, мин<input class="input" id="cm" type="number" min="0" value="${p?.cookMinutes ?? 10}"></label>
+          <label class="field" style="flex:1">Штрихкод<input class="input" id="bc" value="${esc(p?.barcode ?? '')}"></label>
+        </div>
+        <div><div class="muted" style="font-size:13px;margin-bottom:4px">Модификаторы (соусы, размер, добавки)</div>
+          ${modifierGroups.map((g) => `<label style="margin-right:12px"><input type="checkbox" data-mg="${g.id}" ${p?.modifierGroupIds.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">Групп нет — раздел «Модификаторы»</span>'}</div>
+        ${p ? `<label><input type="checkbox" id="a" ${p.active ? 'checked' : ''}> В продаже (видно на кассе)</label>
+          <label><input type="checkbox" id="sp" ${p.stop ? 'checked' : ''}> Стоп-лист (временно закончилось)</label>` : ''}
       </div>
       <div class="actions">${p ? '<button class="btn danger" id="del" style="margin-right:auto">Удалить</button>' : ''}
         <button class="btn" data-close>Отмена</button><button class="btn primary" id="save">Сохранить</button></div>`);
@@ -201,8 +229,10 @@ async function pageMenu() {
       const body = {
         name: $('#n', m.el).value, price, vat: $('#v', m.el).value, sort: $('#s', m.el).value,
         categoryId: $('#c', m.el).value ? Number($('#c', m.el).value) : null,
+        station: $('#st', m.el).value, cookMinutes: Number($('#cm', m.el).value) || 0, barcode: $('#bc', m.el).value || null,
+        modifierGroupIds: $$('[data-mg]', m.el).filter((c) => c.checked).map((c) => Number(c.dataset.mg)),
       };
-      if (p) body.active = $('#a', m.el).checked;
+      if (p) { body.active = $('#a', m.el).checked; body.stop = $('#sp', m.el).checked; }
       try {
         await (p ? api('PATCH', `/products/${p.id}`, body) : api('POST', '/products', body));
         m.close(); pageMenu();
@@ -218,6 +248,10 @@ async function pageMenu() {
   $('#addProd').addEventListener('click', () => prodForm(null));
   $$('[data-cat]').forEach((b) => b.addEventListener('click', () => catForm(categories.find((c) => c.id === Number(b.dataset.cat)))));
   $$('[data-prod]').forEach((b) => b.addEventListener('click', () => prodForm(products.find((p) => p.id === Number(b.dataset.prod)))));
+  $$('[data-rec]').forEach((b) => b.addEventListener('click', () => {
+    const p = products.find((x) => x.id === Number(b.dataset.rec));
+    recipeEditor('product', p.id, p.name, { price: p.price, onSaved: pageMenu });
+  }));
 }
 
 // ===================== Hisobotlar =====================
@@ -230,8 +264,25 @@ async function pageReports() {
       <label class="field" data-k="range">С<input type="date" class="input" id="from" value="${todayStr().slice(0, 8)}01"></label>
       <label class="field" data-k="range">По<input type="date" class="input" id="to" value="${todayStr()}"></label>
       <button class="btn primary" id="show">Показать</button>
+      <span style="flex:1"></span>
+      <button class="btn" data-csv="days">Excel: по дням</button>
+      <button class="btn" data-csv="products">Excel: блюда</button>
+      <button class="btn" data-csv="orders">Excel: заказы</button>
     </div>
     <div id="out"></div>`;
+  const period = () => {
+    const k = $('#kind').value;
+    if (k === 'daily') return [$('#day').value, $('#day').value];
+    if (k === 'monthly') {
+      const [y, mm] = $('#month').value.split('-').map(Number);
+      return [`${$('#month').value}-01`, `${$('#month').value}-${String(new Date(y, mm, 0).getDate()).padStart(2, '0')}`];
+    }
+    return [$('#from').value, $('#to').value];
+  };
+  $$('[data-csv]').forEach((b) => b.addEventListener('click', async () => {
+    const [from, to] = period();
+    try { await download(`/reports/export?kind=${b.dataset.csv}&from=${from}&to=${to}`, `kassapro-${b.dataset.csv}-${from}-${to}.csv`); } catch (e) { toast(e.message, 'error'); }
+  }));
   const sync = () => $$('[data-k]').forEach((el) => el.classList.toggle('hidden', el.dataset.k !== $('#kind').value));
   $('#kind').addEventListener('change', sync);
   sync();
@@ -252,17 +303,24 @@ async function pageReports() {
         ${tile('Расходы', money(r.expenses))}
         ${tile('Прибыль', money(r.profit), r.profit < 0 ? 'neg' : '')}
         ${tile(`Возвраты (${r.refunds.count})`, money(r.refunds.sum))}
+        ${tile('Себестоимость', r.costTotal ? `${money(r.costTotal)}` : '—')}
+        ${tile('Фудкост', r.costTotal ? `${r.foodCost}%` : '—', r.foodCost > 35 ? 'neg' : '')}
+        ${tile('Валовая прибыль', money(r.grossProfit))}
+        ${tile('Скидки + бонусы', money(r.discounts + r.bonusUsed))}
+        ${tile(`Отмены (${r.cancelled.count})`, money(r.cancelled.sum))}
+        ${tile('Списания', money(r.writeoffs))}
       </div>
       ${points.length > 1 ? `<div class="section card"><h3>Выручка по дням</h3>${barChart(points)}</div>` : ''}
       <div class="two">
         <div class="section"><h3>По способу оплаты</h3>${methodTable(r.byMethod)}
-          <h3 style="margin-top:16px">Касса / Яндекс</h3>
-          <table class="table"><tbody><tr><td>Касса</td><td class="r num">${money(r.bySource.pos)}</td></tr>
-          <tr><td>Яндекс</td><td class="r num">${money(r.bySource.yandex)}</td></tr></tbody></table>
+          <h3 style="margin-top:16px">Источник</h3>${kvTable(r.bySource, SOURCE)}
+          <h3 style="margin-top:16px">Тип заказа</h3>${kvTable(r.byType, ORDER_TYPE)}
+          <h3 style="margin-top:16px">По кассирам</h3>
+          ${r.byCashier.length ? `<table class="table"><thead><tr><th>Кассир</th><th class="r">Заказов</th><th class="r">Ср. чек</th><th class="r">Сумма</th></tr></thead><tbody>${r.byCashier.map((c) => `<tr><td>${esc(c.name)}</td><td class="r num">${c.count}</td><td class="r num">${money(c.average)}</td><td class="r num">${money(c.sum)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Нет</div>'}
           <h3 style="margin-top:16px">Расходы по статьям</h3>
           ${r.expensesByCategory.length ? `<table class="table"><tbody>${r.expensesByCategory.map((e) => `<tr><td>${esc(e.category)}</td><td class="r num">${money(e.sum)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Нет расходов</div>'}
         </div>
-        <div class="section"><h3>Продажи по блюдам</h3>${productsTable(r.products)}</div>
+        <div class="section"><h3>Продажи по блюдам (ABC: A — 80% выручки)</h3>${productsTable(r.products, 1000, true)}</div>
       </div>
       ${r.days ? `<div class="section"><h3>По дням</h3><table class="table"><thead><tr><th>Дата</th><th class="r">Заказов</th><th class="r">Выручка</th><th class="r">Расходы</th><th class="r">Прибыль</th></tr></thead><tbody>
         ${r.days.map((d) => `<tr><td class="num">${d.date.split('-').reverse().join('.')}</td><td class="r num">${d.ordersCount}</td><td class="r num">${money(d.revenue)}</td><td class="r num">${money(d.expenses)}</td><td class="r num ${d.profit < 0 ? 'neg' : ''}">${money(d.profit)}</td></tr>`).join('')}
@@ -353,25 +411,45 @@ async function pageShifts() {
 
 // ===================== Xodimlar =====================
 async function pageUsers() {
-  const users = await api('GET', '/users');
+  const [users, onShift] = await Promise.all([api('GET', '/users'), api('GET', '/timeclock')]);
+  const from0 = `${todayStr().slice(0, 8)}01`;
   main.innerHTML = `<h1>Сотрудники</h1>
-    <div class="toolbar"><span class="muted" style="flex:1">Каждый сотрудник входит со своим PIN-кодом. Кассир — касса, Кухня — только экран кухни, Администратор — всё.</span>
+    <div class="toolbar"><span class="muted" style="flex:1">Каждый входит со своим PIN. Кассир — касса, Кухня — экран кухни, Курьер — свои доставки (с телефона), Администратор — всё. Права кассира — в «Настройках».</span>
       <button class="btn primary" id="add">+ Сотрудник</button></div>
-    <table class="table"><thead><tr><th>Имя</th><th>Роль</th><th>Статус</th><th></th></tr></thead><tbody>
-    ${users.map((u) => `<tr><td>${esc(u.name)}</td><td>${ROLE[u.role]}</td><td>${u.active ? 'Активен' : '<span class="muted">Отключён</span>'}</td>
+    <table class="table"><thead><tr><th>Имя</th><th>Роль</th><th class="r">Ставка в час</th><th>Сейчас</th><th>Статус</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr><td>${esc(u.name)}</td><td>${ROLE[u.role]}</td><td class="r num">${u.hourlyRate ? money(u.hourlyRate) : '—'}</td>
+      <td>${onShift.some((x) => x.id === u.id) ? `<span class="pill ok">на работе с ${time(onShift.find((x) => x.id === u.id).since)}</span>` : ''}</td>
+      <td>${u.active ? 'Активен' : '<span class="muted">Отключён</span>'}</td>
       <td class="r"><button class="btn small" data-u="${u.id}">Изменить</button></td></tr>`).join('')}
-    </tbody></table>`;
+    </tbody></table>
+    <div class="section card" style="margin-top:18px">
+      <div class="toolbar"><h3 style="flex:1">Рабочее время и зарплата</h3>
+        <label class="field">С<input type="date" class="input" id="pf" value="${from0}"></label>
+        <label class="field">По<input type="date" class="input" id="pt" value="${todayStr()}"></label>
+        <button class="btn primary" id="pshow">Рассчитать</button></div>
+      <div class="muted" style="margin-bottom:8px">Сотрудники отмечаются кнопкой «Пришёл / Ушёл» на кассе или экране кухни своим PIN.</div>
+      <div id="pay"></div>
+    </div>`;
+  const payroll = async () => {
+    const r = await api('GET', `/reports/payroll?from=${$('#pf').value}&to=${$('#pt').value}`);
+    $('#pay').innerHTML = r.staff.length ? `<table class="table"><thead><tr><th>Сотрудник</th><th class="r">Смен</th><th class="r">Часов</th><th class="r">Ставка</th><th class="r">К выплате</th></tr></thead><tbody>
+      ${r.staff.map((x) => `<tr><td>${esc(x.name)} <span class="muted">${ROLE[x.role]}</span></td><td class="r num">${x.entries.length}</td><td class="r num">${String(x.hours).replace('.', ',')}</td><td class="r num">${money(x.rate)}</td><td class="r num"><b>${money(x.pay)}</b></td></tr>`).join('')}
+      <tr><td colspan="4"><b>Итого</b></td><td class="r num"><b>${money(r.total)}</b></td></tr></tbody></table>` : '<div class="muted">Нет отметок за период</div>';
+  };
+  $('#pshow').addEventListener('click', () => payroll().catch((e) => toast(e.message, 'error')));
+  payroll().catch(() => {});
   const form = (u) => {
     const m = modal(`<h2>${u ? 'Сотрудник' : 'Новый сотрудник'}</h2>
       <div style="display:grid;gap:12px">
         <label class="field">Имя<input class="input" id="n" value="${esc(u?.name ?? '')}" maxlength="60"></label>
         <label class="field">Роль<select class="input" id="r">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}" ${(u?.role ?? 'cashier') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="field">${u ? 'Новый PIN (оставьте пустым, чтобы не менять)' : 'PIN (4–8 цифр)'}<input class="input" id="p" inputmode="numeric" maxlength="8"></label>
+        <label class="field">Ставка в час, ₽ (для расчёта зарплаты)<input class="input" id="hr" inputmode="decimal" value="${u?.hourlyRate ? rubles(u.hourlyRate) : ''}"></label>
         ${u ? `<label><input type="checkbox" id="a" ${u.active ? 'checked' : ''}> Активен</label>` : ''}
       </div>
       <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="save">Сохранить</button></div>`);
     $('#save', m.el).addEventListener('click', async () => {
-      const body = { name: $('#n', m.el).value, role: $('#r', m.el).value };
+      const body = { name: $('#n', m.el).value, role: $('#r', m.el).value, hourlyRate: toKopecks($('#hr', m.el).value || 0) || 0 };
       const pin = $('#p', m.el).value.trim();
       if (pin || !u) body.pin = pin;
       if (u) body.active = $('#a', m.el).checked;
@@ -387,7 +465,8 @@ async function pageUsers() {
 
 // ===================== Sozlamalar =====================
 async function pageSettings() {
-  const s = await api('GET', '/settings');
+  const [s, perms, backups] = await Promise.all([api('GET', '/settings'), api('GET', '/permissions'), api('GET', '/backups')]);
+  const permBoxes = (role) => Object.entries(perms).map(([k, v]) => `<label style="display:block"><input type="checkbox" data-perm="${role}" value="${k}" ${s[`perms_${role}`].split(',').includes(k) ? 'checked' : ''}> ${esc(v)}</label>`).join('');
   const opt = (name, list) => Object.entries(list).map(([k, v]) => `<option value="${k}" ${s[name] === k ? 'selected' : ''}>${v}</option>`).join('');
   main.innerHTML = `<h1>Настройки</h1>
     <div class="card section" style="display:grid;gap:14px;max-width:640px">
@@ -416,11 +495,54 @@ async function pageSettings() {
       <label class="field">Печатать чек на заказы Яндекса<select class="input" id="yandex_fiscalize">${opt('yandex_fiscalize', { 0: 'Нет (чек выдаёт Яндекс)', 1: 'Да' })}</select></label>
       <div><button class="btn" id="testYandex">Создать тестовый заказ Яндекса</button></div>
 
+      <h3>Гости: бонусы</h3>
+      <div class="row">
+        <label class="field" style="flex:1">Начислять бонусами, % от чека<input class="input" id="bonus_percent" type="number" min="0" max="100" value="${esc(s.bonus_percent)}"></label>
+        <label class="field" style="flex:1">Оплатить бонусами до, % чека<input class="input" id="bonus_max_percent" type="number" min="0" max="100" value="${esc(s.bonus_max_percent)}"></label>
+      </div>
+
+      <h3>Доставка и онлайн-заказ</h3>
+      <label class="field">Стоимость доставки, ₽<input class="input" id="delivery_fee_rub" inputmode="decimal" value="${rubles(Number(s.delivery_fee))}"></label>
+      <label class="field">Онлайн-заказ с сайта<select class="input" id="site_orders">${opt('site_orders', { 0: 'Выключен', 1: 'Включён' })}</select></label>
+      <div class="muted">Страница для гостей: <a href="/order" target="_blank"><code>${esc(location.origin)}/order</code></a> — дайте ссылку в Instagram/2ГИС/на сайте. Оплата при получении.</div>
+
+      <h3>Права сотрудников</h3>
+      <div class="muted">Чего нет в списке — сотрудник делает только с PIN администратора.</div>
+      <div class="grid3"><div><b>Кассир</b>${permBoxes('cashier')}</div><div><b>Кухня</b>${permBoxes('kitchen')}</div><div><b>Курьер</b>${permBoxes('courier')}</div></div>
+
+      <h3>Принтер кухни (бегунки)</h3>
+      <label class="field">Принтер<select class="input" id="kitchen_printer">${opt('kitchen_printer', { none: 'Нет (только экран кухни)', mock: 'Тестовый (без принтера)', escpos: 'Сетевой чековый принтер (ESC/POS, порт 9100)' })}</select></label>
+      <div class="row">
+        <label class="field" style="flex:1">IP принтера кухни<input class="input" id="kitchen_printer_host" value="${esc(s.kitchen_printer_host)}" placeholder="192.168.1.50"></label>
+        <label class="field" style="flex:1">IP принтера бара (если есть)<input class="input" id="bar_printer_host" value="${esc(s.bar_printer_host)}"></label>
+      </div>
+      <div><button class="btn" id="testPrinter">Тестовая печать</button></div>
+
+      <h3>Отчёт владельцу в Telegram</h3>
+      <label class="field">Токен бота (от @BotFather)<input class="input" id="telegram_token" value="${esc(s.telegram_token)}" autocomplete="off"></label>
+      <div class="row">
+        <label class="field" style="flex:1">Chat ID владельца<input class="input" id="telegram_chat_id" value="${esc(s.telegram_chat_id)}"></label>
+        <label class="field" style="flex:1">Каждый день в<input class="input" type="time" id="telegram_report_time" value="${esc(s.telegram_report_time)}"></label>
+        <label class="field" style="flex:1">Отправлять<select class="input" id="telegram_report">${opt('telegram_report', { 0: 'Нет', 1: 'Да' })}</select></label>
+      </div>
+      <div><button class="btn" id="testTg">Отправить отчёт за сегодня сейчас</button></div>
+
+      <h3>Резервные копии</h3>
+      <label class="field">Каждый день автоматически<select class="input" id="backup_enabled">${opt('backup_enabled', { 1: 'Да (хранятся 14 последних)', 0: 'Нет' })}</select></label>
+      <div class="muted">${backups.supported === false ? 'В демо-режиме недоступно.' : `Папка: <code>${esc(backups.dir ?? '')}</code>. Копий: ${backups.files.length}${backups.files[0] ? `, последняя: ${esc(backups.files[0].name)}` : ''}. Периодически копируйте папку на флешку или в облако.`}</div>
+      <div><button class="btn" id="backupNow">Сделать копию сейчас</button></div>
+
       <div class="actions"><button class="btn primary big" id="save">Сохранить</button></div>
     </div>`;
-  const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'terminal_driver', 'sbp_driver', 'yandex_token', 'yandex_fiscalize'];
+  const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'terminal_driver', 'sbp_driver', 'yandex_token', 'yandex_fiscalize',
+    'bonus_percent', 'bonus_max_percent', 'site_orders', 'kitchen_printer', 'kitchen_printer_host', 'bar_printer_host',
+    'telegram_token', 'telegram_chat_id', 'telegram_report_time', 'telegram_report', 'backup_enabled'];
   $('#save').addEventListener('click', async () => {
     const body = Object.fromEntries(keys.map((k) => [k, $(`#${k}`).value]));
+    const fee = toKopecks($('#delivery_fee_rub').value || 0);
+    if (!Number.isInteger(fee) || fee < 0) return toast('Неверная стоимость доставки', 'error');
+    body.delivery_fee = String(fee);
+    for (const role of ['cashier', 'kitchen', 'courier']) body[`perms_${role}`] = $$(`[data-perm="${role}"]`).filter((c) => c.checked).map((c) => c.value).join(',');
     try {
       await api('PATCH', '/settings', body);
       toast('Настройки сохранены');
@@ -430,6 +552,16 @@ async function pageSettings() {
     $('#checkRes').textContent = 'Проверяем…';
     const r = await api('GET', '/devices/fiscal');
     $('#checkRes').textContent = r.ok ? (r.mock ? 'Тестовый режим работает' : 'Регистратор на связи') : `Нет связи${r.error ? ': ' + r.error : ''}`;
+  });
+  $('#testPrinter').addEventListener('click', async () => {
+    const r = await api('GET', '/devices/kitchen-printer/test');
+    toast(r.ok ? 'Отправлено на принтер (сначала сохраните настройки)' : r.error, r.ok ? 'ok' : 'error');
+  });
+  $('#testTg').addEventListener('click', async () => {
+    try { await api('POST', '/integrations/telegram/test'); toast('Отчёт отправлен в Telegram', 'ok'); } catch (e) { toast(e.message, 'error'); }
+  });
+  $('#backupNow').addEventListener('click', async () => {
+    try { const r = await api('POST', '/backups'); toast(`Копия сохранена: ${r.file}`, 'ok'); pageSettings(); } catch (e) { toast(e.message, 'error'); }
   });
   $('#testYandex').addEventListener('click', async () => {
     try {
@@ -443,6 +575,8 @@ async function pageSettings() {
 const PAGES = {
   overview: pageOverview, orders: pageOrders, menu: pageMenu, reports: pageReports,
   expenses: pageExpenses, shifts: pageShifts, users: pageUsers, settings: pageSettings,
+  modifiers: () => pageModifiers(main), tables: () => pageTables(main), discounts: () => pageDiscounts(main),
+  customers: () => pageCustomers(main), stock: () => pageStock(main),
 };
 
 async function go(page) {

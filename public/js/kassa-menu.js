@@ -15,8 +15,8 @@ function askAdminPin() {
     { onClose: () => { if (!done) resolve(null); } });
     const go = async () => {
       try {
-        const { token, user } = await api('POST', '/auth/login', { pin: $('#pin', m.el).value });
-        if (user.role !== 'admin') {
+        const { token, perms } = await api('POST', '/auth/login', { pin: $('#pin', m.el).value });
+        if (!perms?.includes('menu_edit')) {
           await api('POST', '/auth/logout', undefined, { token }).catch(() => {});
           return toast('Это не PIN администратора', 'error');
         }
@@ -39,7 +39,7 @@ function askAdminPin() {
 export async function openMenuEditor({ user, onChange }) {
   let token = null;
   let ownToken = false;
-  if (user.role !== 'admin') {
+  if (!user.perms?.includes('menu_edit')) {
     token = await askAdminPin();
     if (!token) return;
     ownToken = true;

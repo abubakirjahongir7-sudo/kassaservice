@@ -1,12 +1,10 @@
-// Menyu: kategoriyalar va taomlar (nomi, narxi, QQS).
+// Menyu: kategoriyalar, taomlar (narx, QQS, stansiya, stop-list, shtrix-kod) va modifikatorlar.
 import { badRequest, notFound } from '../errors.js';
-import { kopecks, requiredText, VAT_TYPES } from '../money.js';
+import { kopecks, optionalText, requiredText, VAT_TYPES } from '../money.js';
+
+const STATIONS = ['kitchen', 'bar', 'none'];
 
 const toCategory = (c) => ({ id: c.id, name: c.name, sort: c.sort, active: Boolean(c.active) });
-const toProduct = (p) => ({
-  id: p.id, categoryId: p.category_id, name: p.name, price: p.price,
-  vat: p.vat, sort: p.sort, active: Boolean(p.active),
-});
 
 export function createMenu(db) {
   function category(id) {
@@ -19,24 +17,96 @@ export function createMenu(db) {
     if (!p) throw notFound('Блюдо не найдено');
     return p;
   }
+  function group(id) {
+    const g = db.prepare('SELECT * FROM modifier_groups WHERE id = ?').get(id);
+    if (!g) throw notFound('Группа модификаторов не найдена');
+    return g;
+  }
+  function modifier(id) {
+    const m = db.prepare('SELECT * FROM modifiers WHERE id = ?').get(id);
+    if (!m) throw notFound('Модификатор не найден');
+    return m;
+  }
   const sortValue = (v) => (v === undefined || v === null || v === '' ? 0 : Number.parseInt(v, 10) || 0);
   function vatValue(v) {
     if (v === undefined) return 'none';
     if (!VAT_TYPES.includes(v)) throw badRequest('Неверная ставка НДС');
     return v;
   }
+  function stationValue(v) {
+    if (!STATIONS.includes(v)) throw badRequest('Неверный цех');
+    return v;
+  }
+  function minutes(v) {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 600) throw badRequest('Неверное время приготовления');
+    return n;
+  }
+  function barcodeValue(v, exceptId = 0) {
+    const s = optionalText(v, 40);
+    if (s && !/^[\w-]+$/.test(s)) throw badRequest('Неверный штрихкод');
+    if (s && db.prepare('SELECT id FROM products WHERE barcode = ? AND id <> ?').get(s, exceptId)) {
+      throw badRequest('Такой штрихкод уже есть у другого блюда');
+    }
+    return s;
+  }
+
+  // Taom tannarxi = texkartadagi ingrediyentlar narxi yig'indisi (ombordagi o'rtacha narx bo'yicha).
+  const costStmt = () => db.prepare(
+    `SELECT r.product_id AS id, ROUND(SUM(r.qty * i.cost)) AS cost FROM recipes r
+     JOIN ingredients i ON i.id = r.ingredient_id WHERE r.product_id IS NOT NULL GROUP BY r.product_id`,
+  );
+
+  function toProduct(p, groupsByProduct, costs) {
+    return {
+      id: p.id, categoryId: p.category_id, name: p.name, price: p.price,
+      vat: p.vat, sort: p.sort, active: Boolean(p.active), stop: Boolean(p.stop),
+      barcode: p.barcode, station: p.station, cookMinutes: p.cook_minutes,
+      modifierGroupIds: groupsByProduct?.get(p.id) ?? [],
+      ...(costs ? { cost: costs.get(p.id) ?? 0 } : {}),
+    };
+  }
+
+  function groupsWithModifiers(activeOnly) {
+    const mods = db.prepare(`SELECT * FROM modifiers ${activeOnly ? 'WHERE active = 1' : ''} ORDER BY sort, name`).all();
+    return db.prepare('SELECT * FROM modifier_groups ORDER BY sort, name').all().map((g) => ({
+      id: g.id, name: g.name, min: g.min_qty, max: g.max_qty, sort: g.sort,
+      modifiers: mods.filter((m) => m.group_id === g.id).map((m) => ({
+        id: m.id, name: m.name, price: m.price, sort: m.sort, active: Boolean(m.active),
+      })),
+    }));
+  }
+
+  function setProductGroups(productId, ids) {
+    if (!Array.isArray(ids)) return;
+    db.prepare('DELETE FROM product_modifier_groups WHERE product_id = ?').run(productId);
+    const ins = db.prepare('INSERT OR IGNORE INTO product_modifier_groups (product_id, group_id) VALUES (?, ?)');
+    for (const gid of ids) { group(Number(gid)); ins.run(productId, Number(gid)); }
+  }
+
+  const productView = (id, withCost = false) => {
+    const gmap = new Map([[id, db.prepare('SELECT group_id FROM product_modifier_groups WHERE product_id = ?').all(id).map((r) => r.group_id)]]);
+    const costs = withCost ? new Map(costStmt().all().map((r) => [r.id, r.cost])) : null;
+    return toProduct(product(id), gmap, costs);
+  };
 
   return {
-    // activeOnly = true — kassa uchun (faqat sotuvdagi taomlar)
-    get({ activeOnly = false } = {}) {
+    // activeOnly = true — kassa uchun (faqat sotuvdagi taomlar). Stop-listdagilar ham keladi (kulrang ko'rinadi).
+    get({ activeOnly = false, withCost = false } = {}) {
       const where = activeOnly ? 'WHERE active = 1' : '';
       const categories = db.prepare(`SELECT * FROM categories ${where} ORDER BY sort, name`).all().map(toCategory);
-      let products = db.prepare(`SELECT * FROM products ${where} ORDER BY sort, name`).all().map(toProduct);
+      const gmap = new Map();
+      for (const r of db.prepare('SELECT * FROM product_modifier_groups').all()) {
+        if (!gmap.has(r.product_id)) gmap.set(r.product_id, []);
+        gmap.get(r.product_id).push(r.group_id);
+      }
+      const costs = withCost ? new Map(costStmt().all().map((r) => [r.id, r.cost])) : null;
+      let products = db.prepare(`SELECT * FROM products ${where} ORDER BY sort, name`).all().map((p) => toProduct(p, gmap, costs));
       if (activeOnly) {
         const ids = new Set(categories.map((c) => c.id));
         products = products.filter((p) => p.categoryId === null || ids.has(p.categoryId));
       }
-      return { categories, products };
+      return { categories, products, modifierGroups: groupsWithModifiers(activeOnly) };
     },
 
     createCategory({ name, sort }) {
@@ -63,29 +133,47 @@ export function createMenu(db) {
       db.prepare('DELETE FROM categories WHERE id = ?').run(id);
     },
 
-    createProduct({ name, price, categoryId, vat, sort }) {
-      if (categoryId != null) category(categoryId);
+    createProduct(b) {
+      if (b.categoryId != null) category(b.categoryId);
       const r = db.prepare(
-        'INSERT INTO products (name, price, category_id, vat, sort) VALUES (?, ?, ?, ?, ?)',
-      ).run(requiredText(name, 'название', 120), kopecks(price, 'цена'), categoryId ?? null, vatValue(vat), sortValue(sort));
-      return toProduct(product(r.lastInsertRowid));
+        `INSERT INTO products (name, price, category_id, vat, sort, barcode, station, cook_minutes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        requiredText(b.name, 'название', 120), kopecks(b.price, 'цена'), b.categoryId ?? null, vatValue(b.vat),
+        sortValue(b.sort), barcodeValue(b.barcode), stationValue(b.station ?? 'kitchen'), minutes(b.cookMinutes ?? 10),
+      );
+      setProductGroups(r.lastInsertRowid, b.modifierGroupIds);
+      return productView(r.lastInsertRowid);
     },
 
-    updateProduct(id, { name, price, categoryId, vat, sort, active }) {
+    updateProduct(id, b) {
       const p = product(id);
-      if (categoryId != null) category(categoryId);
+      if (b.categoryId != null) category(b.categoryId);
       db.prepare(
-        'UPDATE products SET name = ?, price = ?, category_id = ?, vat = ?, sort = ?, active = ? WHERE id = ?',
+        `UPDATE products SET name = ?, price = ?, category_id = ?, vat = ?, sort = ?, active = ?, stop = ?,
+           barcode = ?, station = ?, cook_minutes = ? WHERE id = ?`,
       ).run(
-        name !== undefined ? requiredText(name, 'название', 120) : p.name,
-        price !== undefined ? kopecks(price, 'цена') : p.price,
-        categoryId !== undefined ? categoryId : p.category_id,
-        vat !== undefined ? vatValue(vat) : p.vat,
-        sort !== undefined ? sortValue(sort) : p.sort,
-        active !== undefined ? (active ? 1 : 0) : p.active,
+        b.name !== undefined ? requiredText(b.name, 'название', 120) : p.name,
+        b.price !== undefined ? kopecks(b.price, 'цена') : p.price,
+        b.categoryId !== undefined ? b.categoryId : p.category_id,
+        b.vat !== undefined ? vatValue(b.vat) : p.vat,
+        b.sort !== undefined ? sortValue(b.sort) : p.sort,
+        b.active !== undefined ? (b.active ? 1 : 0) : p.active,
+        b.stop !== undefined ? (b.stop ? 1 : 0) : p.stop,
+        b.barcode !== undefined ? barcodeValue(b.barcode, id) : p.barcode,
+        b.station !== undefined ? stationValue(b.station) : p.station,
+        b.cookMinutes !== undefined ? minutes(b.cookMinutes) : p.cook_minutes,
         id,
       );
-      return toProduct(product(id));
+      setProductGroups(id, b.modifierGroupIds);
+      return productView(id);
+    },
+
+    // Stop-list: taom vaqtincha tugadi (kassada kulrang, sotib bo'lmaydi).
+    setStop(id, stop) {
+      product(id);
+      db.prepare('UPDATE products SET stop = ? WHERE id = ?').run(stop ? 1 : 0, id);
+      return productView(id);
     },
 
     // O'chirilgan taom eski buyurtmalarda nomi bilan qoladi (order_items.name).
@@ -93,6 +181,57 @@ export function createMenu(db) {
       product(id);
       db.prepare('UPDATE order_items SET product_id = NULL WHERE product_id = ?').run(id);
       db.prepare('DELETE FROM products WHERE id = ?').run(id);
+    },
+
+    productView,
+
+    // --- Modifikatorlar ---
+    createGroup({ name, min, max, sort }) {
+      const lo = Number(min ?? 0);
+      const hi = Number(max ?? 1);
+      if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi < 1 || lo > hi || hi > 20) {
+        throw badRequest('Неверные мин./макс. количества');
+      }
+      const r = db.prepare('INSERT INTO modifier_groups (name, min_qty, max_qty, sort) VALUES (?, ?, ?, ?)')
+        .run(requiredText(name, 'название', 60), lo, hi, sortValue(sort));
+      return { id: Number(r.lastInsertRowid) };
+    },
+    updateGroup(id, { name, min, max, sort }) {
+      const g = group(id);
+      const lo = min !== undefined ? Number(min) : g.min_qty;
+      const hi = max !== undefined ? Number(max) : g.max_qty;
+      if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi < 1 || lo > hi || hi > 20) {
+        throw badRequest('Неверные мин./макс. количества');
+      }
+      db.prepare('UPDATE modifier_groups SET name = ?, min_qty = ?, max_qty = ?, sort = ? WHERE id = ?').run(
+        name !== undefined ? requiredText(name, 'название', 60) : g.name, lo, hi,
+        sort !== undefined ? sortValue(sort) : g.sort, id,
+      );
+      return { id };
+    },
+    deleteGroup(id) {
+      group(id);
+      db.prepare('DELETE FROM modifier_groups WHERE id = ?').run(id);
+    },
+    createModifier({ groupId, name, price, sort }) {
+      group(Number(groupId));
+      const r = db.prepare('INSERT INTO modifiers (group_id, name, price, sort) VALUES (?, ?, ?, ?)')
+        .run(Number(groupId), requiredText(name, 'название', 60), kopecks(price ?? 0, 'цена'), sortValue(sort));
+      return { id: Number(r.lastInsertRowid) };
+    },
+    updateModifier(id, { name, price, sort, active }) {
+      const m = modifier(id);
+      db.prepare('UPDATE modifiers SET name = ?, price = ?, sort = ?, active = ? WHERE id = ?').run(
+        name !== undefined ? requiredText(name, 'название', 60) : m.name,
+        price !== undefined ? kopecks(price, 'цена') : m.price,
+        sort !== undefined ? sortValue(sort) : m.sort,
+        active !== undefined ? (active ? 1 : 0) : m.active, id,
+      );
+      return { id };
+    },
+    deleteModifier(id) {
+      modifier(id);
+      db.prepare('DELETE FROM modifiers WHERE id = ?').run(id);
     },
   };
 }

@@ -110,12 +110,12 @@ test('to\'liq kun: smena, sotuvlar, qaytarish, Z-hisobot, hisobotlar', async () 
 
   // Qaytarish: faqat admin
   assert.equal((await call('POST', `/api/orders/${card.data.order.id}/refund`, { token: cashier })).status, 403);
-  const ref = await call('POST', `/api/orders/${card.data.order.id}/refund`, { token: admin });
+  const ref = await call('POST', `/api/orders/${card.data.order.id}/refund`, { token: admin, body: { reason: 'Гость передумал' } });
   assert.equal(ref.status, 200);
   assert.equal(ref.data.order.paymentStatus, 'refunded');
   assert.equal(ref.data.order.status, 'cancelled');
   assert.equal(ref.data.fiscal.ok, true);
-  assert.equal((await call('POST', `/api/orders/${card.data.order.id}/refund`, { token: admin })).status, 409);
+  assert.equal((await call('POST', `/api/orders/${card.data.order.id}/refund`, { token: admin, body: { reason: 'x' } })).status, 409);
 
   // X-hisobot
   const x = await call('POST', '/api/shifts/x-report', { token: cashier });

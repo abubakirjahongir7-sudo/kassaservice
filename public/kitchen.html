@@ -26,13 +26,27 @@
     .ticket .comment { background: var(--warn-bg); color: var(--warn); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px; font-weight: 600; }
     .ticket .btn { width: 100%; }
     .count { background: #3a3f47; border-radius: 999px; padding: 0 10px; }
+    .ticket .mods { display: block; font-size: 14px; color: #1f6feb; padding-left: 38px; }
+    .ticket .icom { display: block; font-size: 14px; color: var(--warn); font-weight: 700; padding-left: 38px; }
+    .ticket li.added { background: #fff4d6; }
+    .ticket .where { font-weight: 700; margin-bottom: 6px; }
+    .ticket .timer { font-weight: 700; }
+    .ticket.late .timer { color: #e5534b; }
+    .stations { display: inline-flex; background: #2a2e35; border-radius: 10px; overflow: hidden; }
+    .stations button { border: 0; background: transparent; color: #cfd3d8; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+    .stations button.on { background: #1f6feb; color: #fff; }
   </style>
 </head>
 <body>
   <div class="topbar">
     <span class="brand">Kassa<span class="pro">pro</span> <span style="font-weight:500;opacity:.7">· Кухня</span></span>
     <span class="pill" id="conn">Подключение…</span>
+    <div class="stations" id="stations">
+      <button data-st="">Все цеха</button><button data-st="kitchen">Кухня</button><button data-st="bar">Бар</button>
+    </div>
     <span class="spacer"></span>
+    <button class="btn" id="stopBtn">Стоп-лист</button>
+    <button class="btn" id="clockBtn">Пришёл / Ушёл</button>
     <span id="clock" class="num"></span>
     <button class="btn" id="logoutBtn">Выход</button>
   </div>
@@ -42,9 +56,10 @@
     <div class="col"><h2>Готовы к выдаче <span class="count" id="c-ready">0</span></h2><div class="list" id="l-ready"></div></div>
   </div>
   <script type="module">
-    import { api, requireLogin, logout, esc, $, $$, toast, listen, beep, time } from '/js/common.js';
+    import { api, requireLogin, logout, esc, $, $$, toast, listen, beep, time, modal, askPin, ORDER_TYPE } from '/js/common.js';
 
-    const LATE_MIN = 15; // 15 daqiqadan oshsa — qizil ramka
+    // Har bir taomning tayyorlanish vaqti (menyuda) — oshib ketsa, qizil ramka
+    let station = localStorage.getItem('kitchen_station') ?? '';
     const NEXT = { new: ['cooking', 'Начать готовить'], cooking: ['ready', 'Готово'], ready: ['done', 'Выдан'] };
     let orders = new Map();
 
@@ -52,14 +67,21 @@
 
     function render() {
       for (const st of ['new', 'cooking', 'ready']) {
-        const list = [...orders.values()].filter((o) => o.status === st);
+        const list = [...orders.values()].filter((o) => o.status === st)
+          .map((o) => ({ ...o, shown: o.items.filter((i) => i.station !== 'none' && (!station || i.station === station)) }))
+          .filter((o) => o.shown.length);
         $(`#c-${st}`).textContent = list.length;
         $(`#l-${st}`).innerHTML = list.map((o) => {
           const m = minutes(o.createdAt);
-          return `<div class="ticket ${st} ${st !== 'ready' && m >= LATE_MIN ? 'late' : ''}">
+          const limit = Math.max(...o.shown.map((i) => i.cookMinutes || 10));
+          const where = o.tableName ? `${o.tableName}${o.guests ? ` · ${o.guests} гост.` : ''}` : ORDER_TYPE[o.orderType];
+          return `<div class="ticket ${st} ${st !== 'ready' && m >= limit ? 'late' : ''}">
             <div class="head"><span class="no">№${o.number}</span>
-              <span>${o.source === 'yandex' ? '<span class="pill yandex">Яндекс</span> ' : ''}<span class="muted num">${time(o.createdAt)} · ${m} мин</span></span></div>
-            <ul>${o.items.map((i) => `<li><b>${i.qty}×</b> ${esc(i.name)}</li>`).join('')}</ul>
+              <span>${o.source === 'yandex' ? '<span class="pill yandex">Яндекс</span> ' : o.source === 'site' ? '<span class="pill site">Сайт</span> ' : ''}<span class="muted num">${time(o.createdAt)} · <span class="timer">${m} / ${limit} мин</span></span></span></div>
+            <div class="where">${esc(where)}</div>
+            <ul>${o.shown.map((i) => `<li class="${i.addedAt ? 'added' : ''}"><b>${i.qty}×</b> ${esc(i.name)}${i.addedAt ? ' <span class="pill warn">доп.</span>' : ''}
+              ${i.modifiers.length ? `<span class="mods">+ ${esc(i.modifiers.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join(', '))}</span>` : ''}
+              ${i.comment ? `<span class="icom">! ${esc(i.comment)}</span>` : ''}</li>`).join('')}</ul>
             ${o.comment ? `<div class="comment">${esc(o.comment)}</div>` : ''}
             <button class="btn ${st === 'cooking' ? 'ok' : 'primary'} big" data-id="${o.id}" data-to="${NEXT[st][0]}">${NEXT[st][1]}</button>
           </div>`;
@@ -87,6 +109,38 @@
 
     const user = await requireLogin(['kitchen', 'cashier']);
     $('#logoutBtn').addEventListener('click', logout);
+    const drawStations = () => $$('#stations button').forEach((b) => b.classList.toggle('on', b.dataset.st === station));
+    $$('#stations button').forEach((b) => b.addEventListener('click', () => {
+      station = b.dataset.st;
+      try { localStorage.setItem('kitchen_station', station); } catch { /* */ }
+      drawStations();
+      render();
+    }));
+    drawStations();
+
+    // Stop-list: oshpaz tugagan taomni belgilaydi — kassada darhol kulrang bo'ladi
+    $('#stopBtn').addEventListener('click', async () => {
+      const menu = await api('GET', '/menu');
+      const m = modal(`<h2>Стоп-лист</h2><div id="sl"></div><div class="actions"><button class="btn primary" data-close>Готово</button></div>`, { wide: true });
+      const draw = () => {
+        $('#sl', m.el).innerHTML = menu.products.map((p) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e3e6ea">
+          <span>${esc(p.name)} ${p.stop ? '<span class="pill danger">СТОП</span>' : ''}</span>
+          <button class="btn small ${p.stop ? 'ok' : 'danger'}" data-s="${p.id}">${p.stop ? 'Вернуть' : 'В стоп'}</button></div>`).join('');
+        $$('[data-s]', m.el).forEach((b) => b.addEventListener('click', async () => {
+          const p = menu.products.find((x) => x.id === Number(b.dataset.s));
+          try { p.stop = (await api('PATCH', `/products/${p.id}/stop`, { stop: !p.stop })).stop; draw(); } catch (e) { toast(e.message, 'error'); }
+        }));
+      };
+      draw();
+    });
+    $('#clockBtn').addEventListener('click', async () => {
+      const pin = await askPin('Пришёл / Ушёл', 'Введите свой PIN');
+      if (!pin) return;
+      try {
+        const r = await api('POST', '/timeclock/punch', { pin });
+        toast(r.onShift ? `${r.name}: начало работы отмечено` : `${r.name}: конец работы, ${Math.floor(r.minutes / 60)} ч ${r.minutes % 60} мин`, 'ok');
+      } catch (e) { toast(e.message, 'error'); }
+    });
     await load();
 
     const es = listen({
