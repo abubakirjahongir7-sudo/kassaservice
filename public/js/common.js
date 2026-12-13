@@ -1,15 +1,27 @@
 // Barcha ekranlar uchun umumiy yordamchilar: API, pul formati, modal oyna, xabarlar.
 
+// Brauzer xotirasi yopiq bo'lsa (masalan, maxfiy rejim) — vaqtinchalik xotira.
+const store = (() => {
+  try {
+    localStorage.setItem('__t', '1');
+    localStorage.removeItem('__t');
+    return localStorage;
+  } catch {
+    const mem = new Map();
+    return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  }
+})();
+
 export const session = {
-  get token() { return localStorage.getItem('kassa_token'); },
-  get user() { try { return JSON.parse(localStorage.getItem('kassa_user')); } catch { return null; } },
+  get token() { return store.getItem('kassa_token'); },
+  get user() { try { return JSON.parse(store.getItem('kassa_user')); } catch { return null; } },
   save(token, user) {
-    localStorage.setItem('kassa_token', token);
-    localStorage.setItem('kassa_user', JSON.stringify(user));
+    store.setItem('kassa_token', token);
+    store.setItem('kassa_user', JSON.stringify(user));
   },
   clear() {
-    localStorage.removeItem('kassa_token');
-    localStorage.removeItem('kassa_user');
+    store.removeItem('kassa_token');
+    store.removeItem('kassa_user');
   },
 };
 

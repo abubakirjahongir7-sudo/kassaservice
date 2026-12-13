@@ -72,10 +72,18 @@ Har bir uskuna uchun dasturda alohida "rozetka" (drayver) bor. Hozir hammasi **s
 ```
 src/
   server.js          ishga tushirish
-  app.js             API manzillari
-  db.js              baza tuzilmasi
+  api.js             API manzillari (server va demo uchun umumiy)
+  app.js             HTTP server (Express)
+  sql.js, db.js      baza tuzilmasi
   services/          biznes-logika: menyu, buyurtmalar, smenalar, hisobotlar, xodimlar
   adapters/          uskunalar: fiscal (chek), terminal, sbp, yandex
 public/              ekranlar: kirish, kassa, oshxona, admin
 test/                avtomatik testlar
+demo/                serversiz demo yig'uvchi (npm run build:demo)
 ```
+
+## Demo (serversiz)
+
+`npm run build:demo` buyrug'i `dist/demo.html` faylini yaratadi. Bu bitta fayl: uni brauzerda ochsangiz, dastur server va internetsiz ishlaydi (kassa, oshxona, admin — tepadagi yorliqlar orqali). Ichida sinov menyusi va 2 haftalik sinov savdolari bor. Sahifa yangilansa, ma'lumotlar qaytadan boshlanadi.
+
+Demo haqiqiy dastur kodini ishlatadi (`src/api.js` va `src/services/`). Faqat baza brauzer ichida (sql.js) ishlaydi.

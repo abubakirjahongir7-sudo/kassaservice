@@ -1,7 +1,7 @@
 // Kassa smenasi: ochish, X-hisobot (smena yopilmasdan oraliq hisobot), yopish + Z-hisobot.
 // 54-FZ bo'yicha smena 24 soatdan oshmasligi kerak — kassa ekranida ogohlantirish chiqadi.
 import { conflict } from '../errors.js';
-import { now, tx } from '../db.js';
+import { now, tx } from '../sql.js';
 import { kopecks } from '../money.js';
 
 const METHODS = ['cash', 'card', 'sbp', 'yandex'];

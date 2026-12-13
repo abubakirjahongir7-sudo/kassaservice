@@ -449,7 +449,7 @@ const PAGES = {
 async function go(page) {
   if (!PAGES[page]) page = 'overview';
   $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.page === page));
-  history.replaceState(null, '', `#${page}`);
+  try { history.replaceState(null, '', `#${page}`); } catch { /* demo rejimida bo'lmasligi mumkin */ }
   main.innerHTML = '<div class="muted">Загрузка…</div>';
   try { await PAGES[page](); } catch (e) { main.innerHTML = `<div class="card neg">${esc(e.message)}</div>`; }
 }

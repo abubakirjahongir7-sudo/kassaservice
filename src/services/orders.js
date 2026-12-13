@@ -1,6 +1,6 @@
 // Buyurtmalar: kassada sotish (to'lov + chek), Yandex buyurtmalari, oshxona holatlari, qaytarish.
 import { AppError, badRequest, conflict, notFound } from '../errors.js';
-import { now, tx } from '../db.js';
+import { now, tx } from '../sql.js';
 import { kopecks, positiveInt } from '../money.js';
 
 const KITCHEN_STATUSES = ['new', 'cooking', 'ready', 'done'];
