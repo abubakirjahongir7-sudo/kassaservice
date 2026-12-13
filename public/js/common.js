@@ -29,17 +29,19 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function api(method, path, body) {
+// opts.token — boshqa xodim nomidan so'rov (masalan, kassada administrator PIN-kodi bilan)
+export async function api(method, path, body, opts = {}) {
+  const token = opts.token ?? session.token;
   const res = await fetch('/api' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      ...(session.token ? { Authorization: `Bearer ${session.token}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
+  if (res.status === 401 && !path.startsWith('/auth/login') && !opts.token) {
     session.clear();
     location.href = '/?next=' + encodeURIComponent(location.pathname);
     throw new ApiError(401, 'Войдите в систему');

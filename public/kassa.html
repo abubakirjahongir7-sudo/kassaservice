@@ -58,6 +58,19 @@
     .mm-tile.close b { color: var(--danger); }
     .mm-tile.open { border-left-color: var(--ok); }
     .mm-tile.open b { color: var(--ok); }
+    .me-body { flex: 1; display: grid; grid-template-columns: 280px 1fr; min-height: 0; }
+    .me-cats { background: var(--panel); border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .me-cat { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-radius: 10px; cursor: pointer; font-weight: 600; border: 1px solid transparent; }
+    .me-cat:hover { background: #f0f2f5; }
+    .me-cat.on { background: #e8f0fe; border-color: #c9dcfb; color: var(--accent); }
+    .me-products { padding: 18px; overflow-y: auto; }
+    .me-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .me-head h3 { font-size: 20px; }
+    .me-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .me-prod { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; text-align: left; min-height: 96px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; font: inherit; color: var(--text); }
+    .me-prod:hover { border-color: var(--accent); }
+    .me-prod span.num { color: var(--muted); }
+    .me-prod.off { opacity: .6; }
     @media (max-width: 900px) { .pos { grid-template-columns: 1fr 320px; } }
   </style>
 </head>
@@ -107,6 +120,7 @@
       <div class="mm-grid">
         <button class="mm-tile" id="ordersBtn"><b>Заказы смены</b><span>Все заказы, печать чека</span></button>
         <button class="mm-tile" id="xBtn"><b>X-отчёт</b><span>Отчёт без закрытия смены</span></button>
+        <button class="mm-tile" id="menuEditBtn"><b>Меню</b><span>Категории, блюда и цены</span></button>
         <button class="mm-tile" id="shiftBtn"><b>…</b><span></span></button>
         <a class="mm-tile hidden" id="adminLink" href="/admin"><b>Админ-панель</b><span>Меню, отчёты, сотрудники</span></a>
         <button class="mm-tile" id="logoutBtn"><b>Выход</b><span>Сменить кассира</span></button>

@@ -3,6 +3,7 @@ import {
   api, requireLogin, logout, money, toKopecks, rubles, esc, $, $$, toast, modal, confirmBox,
   listen, beep, METHOD, STATUS, time,
 } from '/js/common.js';
+import { openMenuEditor } from '/js/kassa-menu.js';
 
 const state = {
   user: null,
@@ -334,6 +335,19 @@ async function init() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('.modal-back')) closeMenu();
   });
+
+  // Menyuni boshqarish (kategoriya, taom, narx). O'zgarishlar kassada darhol ko'rinadi.
+  $('#menuEditBtn').addEventListener('click', () => openMenuEditor({
+    user: state.user,
+    onChange: async () => {
+      state.menu = await api('GET', '/menu');
+      for (const id of [...state.cart.keys()]) if (!productById(id)) state.cart.delete(id);
+      if (state.cat !== null && !state.menu.categories.some((c) => c.id === state.cat)) state.cat = null;
+      renderCats();
+      renderGrid();
+      renderCart();
+    },
+  }));
 
   $('#clearBtn').addEventListener('click', clearCart);
   $('#logoutBtn').addEventListener('click', logout);
