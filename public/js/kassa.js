@@ -298,7 +298,6 @@ async function init() {
   const [settings, menu, payConfig] = await Promise.all([
     api('GET', '/settings'), api('GET', '/menu'), api('GET', '/payments/config'),
   ]);
-  $('#company').textContent = settings.company_name;
   document.title = `Касса — ${settings.company_name} · Kassapro`;
   state.menu = menu;
   state.payConfig = payConfig;

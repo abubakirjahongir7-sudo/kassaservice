@@ -424,7 +424,6 @@ async function pageSettings() {
     try {
       await api('PATCH', '/settings', body);
       toast('Настройки сохранены');
-      $('#company').textContent = body.company_name;
     } catch (e) { toast(e.message, 'error'); }
   });
   $('#check').addEventListener('click', async () => {
@@ -457,6 +456,5 @@ async function go(page) {
 const user = await requireLogin([]);
 $('#userName').textContent = user.name;
 $('#logoutBtn').addEventListener('click', logout);
-api('GET', '/settings').then((s) => { $('#company').textContent = s.company_name; });
 $$('#nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
 go(location.hash.slice(1));

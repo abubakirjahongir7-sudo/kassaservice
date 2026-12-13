@@ -30,7 +30,7 @@
 </head>
 <body>
   <div class="topbar">
-    <span class="brand" id="company">Кухня</span>
+    <span class="brand">Kassa<span class="pro">pro</span> <span style="font-weight:500;opacity:.7">· Кухня</span></span>
     <span class="pill" id="conn">Подключение…</span>
     <span class="spacer"></span>
     <span id="clock" class="num"></span>
@@ -87,8 +87,6 @@
 
     const user = await requireLogin(['kitchen', 'cashier']);
     $('#logoutBtn').addEventListener('click', logout);
-    const settings = await api('GET', '/settings');
-    $('#company').textContent = `Кухня — ${settings.company_name}`;
     await load();
 
     const es = listen({
