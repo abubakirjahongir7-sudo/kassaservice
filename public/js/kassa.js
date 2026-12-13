@@ -74,17 +74,30 @@ function renderShift() {
   if (s) {
     pill.className = `pill ${s.overdue ? 'danger' : 'ok'}`;
     pill.textContent = s.overdue ? `Смена №${s.number} открыта более 24 ч — закройте!` : `Смена №${s.number} открыта · с ${time(s.openedAt)}`;
-    $('#shiftBtn').textContent = 'Закрыть смену';
-    $('#shiftBtn').className = 'close';
+    $('#shiftBtn').innerHTML = '<b>Закрыть смену</b><span>Z-отчёт и конец рабочего дня</span>';
+    $('#shiftBtn').className = 'mm-tile close';
   } else {
     pill.className = 'pill danger';
     pill.textContent = 'Смена закрыта';
-    $('#shiftBtn').textContent = 'Открыть смену';
-    $('#shiftBtn').className = 'open';
+    $('#shiftBtn').innerHTML = '<b>Открыть смену</b><span>Начать рабочий день</span>';
+    $('#shiftBtn').className = 'mm-tile open';
   }
   $('#xBtn').disabled = !s;
   $('#closedOverlay').classList.toggle('hidden', Boolean(s));
   renderCart();
+}
+
+function renderMenuInfo() {
+  const s = state.shift;
+  const cell = (label, value) => `<div><div class="label">${esc(label)}</div><div class="value num">${value}</div></div>`;
+  $('#mmInfo').innerHTML = s
+    ? cell('Смена', `<span style="color:var(--ok)">№${s.number} открыта</span>`) +
+      cell('Открыта в', esc(time(s.openedAt))) +
+      cell('Кассир', esc(state.user?.name ?? '')) +
+      cell('Продаж', s.salesCount) +
+      cell('Выручка', money(s.netTotal)) +
+      cell('Наличных в кассе', money(s.cashInDrawer))
+    : cell('Смена', '<span style="color:var(--danger)">Закрыта</span>') + cell('Кассир', esc(state.user?.name ?? ''));
 }
 
 async function loadShift() {
@@ -307,17 +320,20 @@ async function init() {
   renderGrid();
   await loadShift();
 
-  // O'ng burchakdagi menyu (☰): smena buyurtmalari, X-hisobot, smenani ochish/yopish
-  const dropdown = $('#menu');
-  const menuBtn = $('#menuBtn');
-  const setMenu = (open) => {
-    dropdown.classList.toggle('hidden', !open);
-    menuBtn.setAttribute('aria-expanded', String(open));
-  };
-  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(dropdown.classList.contains('hidden')); });
-  dropdown.addEventListener('click', (e) => { if (e.target.closest('button, a')) setMenu(false); });
-  document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) setMenu(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+  // O'ng burchakdagi ☰: alohida "Bosh menyu" ekrani (smena, hisobotlar, buyurtmalar)
+  const mainMenu = $('#mainMenu');
+  const closeMenu = () => mainMenu.classList.add('hidden');
+  $('#menuBtn').addEventListener('click', () => {
+    mainMenu.classList.remove('hidden');
+    renderMenuInfo();
+    loadShift().then(renderMenuInfo).catch(() => {});
+  });
+  $('#menuClose').addEventListener('click', closeMenu);
+  // Band tanlanganda bosh menyu yopiladi va kerakli oyna ochiladi
+  $$('.mm-tile', mainMenu).forEach((t) => t.addEventListener('click', closeMenu));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.querySelector('.modal-back')) closeMenu();
+  });
 
   $('#clearBtn').addEventListener('click', clearCart);
   $('#logoutBtn').addEventListener('click', logout);

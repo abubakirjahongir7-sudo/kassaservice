@@ -39,18 +39,25 @@
     .bigsum { font-size: 30px; font-weight: 700; text-align: center; margin: 10px 0; }
     .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; }
     .kv .b { font-weight: 700; }
-    .menu-wrap { position: relative; }
-    .burger { width: 44px; height: 44px; border: 1px solid var(--line); background: #fff; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
-    .burger span { display: block; width: 20px; height: 2px; background: var(--text); border-radius: 2px; }
-    .burger:hover, .burger[aria-expanded="true"] { background: #f0f2f5; }
-    .dropdown { position: absolute; right: 0; top: 52px; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .15); padding: 6px; z-index: 40; display: flex; flex-direction: column; }
-    .dropdown.hidden { display: none; }
-    .dropdown button, .dropdown a { text-align: left; border: 0; background: none; padding: 12px 14px; border-radius: 8px; cursor: pointer; font-size: 16px; color: var(--text); text-decoration: none; }
-    .dropdown button:hover, .dropdown a:hover { background: #f0f2f5; }
-    .dropdown button:disabled { opacity: .4; cursor: not-allowed; background: none; }
-    .dropdown hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-    .dropdown #shiftBtn.close { color: var(--danger); font-weight: 600; }
-    .dropdown #shiftBtn.open { color: var(--ok); font-weight: 600; }
+    .burger { width: 46px; height: 46px; border: 1px solid var(--line); background: #fff; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
+    .burger span { display: block; width: 22px; height: 2px; background: var(--text); border-radius: 2px; }
+    .burger:hover { background: #f0f2f5; }
+    .main-menu { position: fixed; inset: 0; z-index: 45; background: var(--bg); display: flex; flex-direction: column; }
+    .main-menu.hidden { display: none; }
+    .mm-body { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; max-width: 1100px; width: 100%; margin: 0 auto; }
+    .mm-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+    .mm-info .label { font-size: 13px; color: var(--muted); }
+    .mm-info .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+    .mm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+    .mm-tile { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-height: 120px; padding: 18px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--accent); border-radius: 14px; box-shadow: var(--shadow); cursor: pointer; color: var(--text); text-decoration: none; font: inherit; }
+    .mm-tile b { font-size: 20px; }
+    .mm-tile span { color: var(--muted); font-size: 14px; }
+    .mm-tile:hover { border-color: var(--accent); border-left-width: 6px; }
+    .mm-tile:disabled { opacity: .45; cursor: not-allowed; }
+    .mm-tile.close { border-left-color: var(--danger); }
+    .mm-tile.close b { color: var(--danger); }
+    .mm-tile.open { border-left-color: var(--ok); }
+    .mm-tile.open b { color: var(--ok); }
     @media (max-width: 900px) { .pos { grid-template-columns: 1fr 320px; } }
   </style>
 </head>
@@ -60,19 +67,9 @@
     <span class="pill" id="shiftPill">…</span>
     <span class="spacer"></span>
     <span class="muted" id="userName"></span>
-    <div class="menu-wrap">
-      <button class="burger" id="menuBtn" aria-label="Меню" aria-haspopup="true" aria-expanded="false">
-        <span></span><span></span><span></span>
-      </button>
-      <div class="dropdown hidden" id="menu" role="menu">
-        <button role="menuitem" id="ordersBtn">Заказы смены</button>
-        <button role="menuitem" id="xBtn">X-отчёт</button>
-        <button role="menuitem" id="shiftBtn">…</button>
-        <a role="menuitem" class="hidden" id="adminLink" href="/admin">Админ-панель</a>
-        <hr>
-        <button role="menuitem" id="logoutBtn">Выход</button>
-      </div>
-    </div>
+    <button class="burger" id="menuBtn" aria-label="Главное меню">
+      <span></span><span></span><span></span>
+    </button>
   </div>
   <div class="pos">
     <div class="menu-side">
@@ -95,6 +92,24 @@
           <button class="btn primary big" data-pay="card">Карта</button>
           <button class="btn primary big" data-pay="sbp">QR</button>
         </div>
+      </div>
+    </div>
+  </div>
+  <div class="main-menu hidden" id="mainMenu" role="dialog" aria-label="Главное меню">
+    <div class="topbar">
+      <span class="brand">Kassa<span class="pro">pro</span></span>
+      <h2 style="font-size:18px;margin-left:8px">Главное меню</h2>
+      <span class="spacer"></span>
+      <button class="btn big" id="menuClose">← Вернуться к кассе</button>
+    </div>
+    <div class="mm-body">
+      <div class="mm-info card" id="mmInfo"></div>
+      <div class="mm-grid">
+        <button class="mm-tile" id="ordersBtn"><b>Заказы смены</b><span>Все заказы, печать чека</span></button>
+        <button class="mm-tile" id="xBtn"><b>X-отчёт</b><span>Отчёт без закрытия смены</span></button>
+        <button class="mm-tile" id="shiftBtn"><b>…</b><span></span></button>
+        <a class="mm-tile hidden" id="adminLink" href="/admin"><b>Админ-панель</b><span>Меню, отчёты, сотрудники</span></a>
+        <button class="mm-tile" id="logoutBtn"><b>Выход</b><span>Сменить кассира</span></button>
       </div>
     </div>
   </div>
