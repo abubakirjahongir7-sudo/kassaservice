@@ -1,6 +1,5 @@
 // Brauzerdagi demo uchun "server": haqiqiy API kodi (src/api.js) + brauzerdagi SQLite (sql.js).
 import initSqlJs from 'sql.js/dist/sql-wasm.js';
-import wasmBinary from 'sql.js/dist/sql-wasm.wasm';
 import { SCHEMA, now } from '../src/sql.js';
 import { createApi } from '../src/api.js';
 
@@ -88,7 +87,7 @@ function seedHistory(db) {
   db.exec('COMMIT');
 }
 
-export async function createDemoBackend() {
+export async function createDemoBackend({ wasmBinary }) {
   const SQL = await initSqlJs({ wasmBinary });
   const db = new BrowserDb(SQL);
   db.exec('PRAGMA foreign_keys = ON;');
