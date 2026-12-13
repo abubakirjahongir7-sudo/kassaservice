@@ -105,7 +105,7 @@ export async function createDemoBackend({ wasmBinary }) {
 
   // Boshlang'ich ma'lumotlar
   const admin = (await call('POST', '/auth/login', { pin: '1234' })).token;
-  await call('PATCH', '/settings', { company_name: 'Шаверма (демо)' }, admin);
+  await call('PATCH', '/settings', { company_name: 'Шаверма' }, admin);
   let sort = 0;
   for (const [cat, items] of MENU) {
     const c = await call('POST', '/categories', { name: cat, sort: ++sort }, admin);
