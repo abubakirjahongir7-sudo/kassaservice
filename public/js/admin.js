@@ -78,7 +78,7 @@ async function pageOverview() {
       ${shift
         ? `<span class="pill ${shift.overdue ? 'danger' : 'ok'}">Смена №${shift.number} открыта с ${time(shift.openedAt)} (${esc(shift.openedBy ?? '')})</span>
            <span class="muted" style="margin-left:10px">Наличных в кассе: <b class="num">${money(shift.cashInDrawer)}</b></span>`
-        : '<span class="pill">Смена закрыта</span>'}
+        : '<span class="pill danger">Смена закрыта</span>'}
     </div>
     <div class="two">
       <div class="section"><h3>По способу оплаты</h3>${methodTable(r.byMethod)}</div>

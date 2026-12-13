@@ -73,10 +73,10 @@ function renderShift() {
   const pill = $('#shiftPill');
   if (s) {
     pill.className = `pill ${s.overdue ? 'danger' : 'ok'}`;
-    pill.textContent = s.overdue ? `Смена №${s.number} открыта более 24 ч — закройте!` : `Смена №${s.number} · с ${time(s.openedAt)}`;
+    pill.textContent = s.overdue ? `Смена №${s.number} открыта более 24 ч — закройте!` : `Смена №${s.number} открыта · с ${time(s.openedAt)}`;
     $('#shiftBtn').textContent = 'Закрыть смену';
   } else {
-    pill.className = 'pill';
+    pill.className = 'pill danger';
     pill.textContent = 'Смена закрыта';
     $('#shiftBtn').textContent = 'Открыть смену';
   }
@@ -116,7 +116,7 @@ function openShiftDialog() {
     try {
       await api('POST', '/shifts/open', { cashStart });
       m.close();
-      toast('Смена открыта');
+      toast('Смена открыта', 'ok');
       await loadShift();
     } catch (e) { toast(e.message, 'error'); }
   });
