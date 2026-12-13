@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кухня</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #1c1f24; }
+    .topbar { background: #111317; border-color: #2a2e35; color: #fff; }
+    .topbar .btn { background: #2a2e35; border-color: #3a3f47; color: #fff; }
+    .board { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px; min-height: 0; }
+    .col { display: flex; flex-direction: column; min-height: 0; background: #262a31; border-radius: 12px; }
+    .col h2 { color: #fff; font-size: 16px; padding: 12px 14px; display: flex; justify-content: space-between; }
+    .col .list { flex: 1; overflow-y: auto; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+    .ticket { background: #fff; border-radius: 10px; padding: 12px; border-top: 6px solid #9aa3ad; }
+    .ticket.new { border-top-color: #e5534b; }
+    .ticket.cooking { border-top-color: #d29922; }
+    .ticket.ready { border-top-color: #2ea043; }
+    .ticket.late { box-shadow: 0 0 0 3px #e5534b; }
+    .ticket .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .ticket .no { font-size: 26px; font-weight: 800; }
+    .ticket ul { margin: 0 0 8px; padding: 0; list-style: none; font-size: 17px; }
+    .ticket li { padding: 3px 0; border-bottom: 1px dashed #e3e6ea; }
+    .ticket li b { display: inline-block; min-width: 34px; }
+    .ticket .comment { background: var(--warn-bg); color: var(--warn); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px; font-weight: 600; }
+    .ticket .btn { width: 100%; }
+    .count { background: #3a3f47; border-radius: 999px; padding: 0 10px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="brand" id="company">Кухня</span>
+    <span class="pill" id="conn">Подключение…</span>
+    <span class="spacer"></span>
+    <span id="clock" class="num"></span>
+    <button class="btn" id="logoutBtn">Выход</button>
+  </div>
+  <div class="board">
+    <div class="col"><h2>Новые <span class="count" id="c-new">0</span></h2><div class="list" id="l-new"></div></div>
+    <div class="col"><h2>Готовятся <span class="count" id="c-cooking">0</span></h2><div class="list" id="l-cooking"></div></div>
+    <div class="col"><h2>Готовы к выдаче <span class="count" id="c-ready">0</span></h2><div class="list" id="l-ready"></div></div>
+  </div>
+  <script type="module">
+    import { api, requireLogin, logout, esc, $, $$, toast, listen, beep, time } from '/js/common.js';
+
+    const LATE_MIN = 15; // 15 daqiqadan oshsa — qizil ramka
+    const NEXT = { new: ['cooking', 'Начать готовить'], cooking: ['ready', 'Готово'], ready: ['done', 'Выдан'] };
+    let orders = new Map();
+
+    const minutes = (s) => Math.floor((Date.now() - new Date(s.replace(' ', 'T')).getTime()) / 60000);
+
+    function render() {
+      for (const st of ['new', 'cooking', 'ready']) {
+        const list = [...orders.values()].filter((o) => o.status === st);
+        $(`#c-${st}`).textContent = list.length;
+        $(`#l-${st}`).innerHTML = list.map((o) => {
+          const m = minutes(o.createdAt);
+          return `<div class="ticket ${st} ${st !== 'ready' && m >= LATE_MIN ? 'late' : ''}">
+            <div class="head"><span class="no">№${o.number}</span>
+              <span>${o.source === 'yandex' ? '<span class="pill yandex">Яндекс</span> ' : ''}<span class="muted num">${time(o.createdAt)} · ${m} мин</span></span></div>
+            <ul>${o.items.map((i) => `<li><b>${i.qty}×</b> ${esc(i.name)}</li>`).join('')}</ul>
+            ${o.comment ? `<div class="comment">${esc(o.comment)}</div>` : ''}
+            <button class="btn ${st === 'cooking' ? 'ok' : 'primary'} big" data-id="${o.id}" data-to="${NEXT[st][0]}">${NEXT[st][1]}</button>
+          </div>`;
+        }).join('');
+      }
+      $$('[data-to]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const o = await api('PATCH', `/kitchen/orders/${b.dataset.id}`, { status: b.dataset.to });
+          upsert(o);
+        } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+      }));
+    }
+
+    function upsert(o) {
+      if (['new', 'cooking', 'ready'].includes(o.status)) orders.set(o.id, o); else orders.delete(o.id);
+      render();
+    }
+
+    async function load() {
+      const list = await api('GET', '/kitchen/orders');
+      orders = new Map(list.map((o) => [o.id, o]));
+      render();
+    }
+
+    const user = await requireLogin(['kitchen', 'cashier']);
+    $('#logoutBtn').addEventListener('click', logout);
+    const settings = await api('GET', '/settings');
+    $('#company').textContent = `Кухня — ${settings.company_name}`;
+    await load();
+
+    const es = listen({
+      order(o) {
+        if (o.status === 'new' && !orders.has(o.id)) beep();
+        upsert(o);
+      },
+    });
+    es.onopen = () => { $('#conn').className = 'pill ok'; $('#conn').textContent = 'Онлайн'; load().catch(() => {}); };
+    es.onerror = () => { $('#conn').className = 'pill danger'; $('#conn').textContent = 'Нет связи с кассой'; };
+
+    const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); render(); };
+    tick();
+    setInterval(tick, 30000);
+  </script>
+</body>
+</html>
