@@ -6,12 +6,14 @@ import { openDb } from './db.js';
 import { AppError } from './errors.js';
 import { sseStream } from './events.js';
 import { createApi } from './api.js';
+import { createBackup } from './backup.js';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-export function createApp({ dbFile = 'data/kassa.db', sbpOptions, log = console } = {}) {
+export function createApp({ dbFile = 'data/kassa.db', sbpOptions, log = console, fetchImpl } = {}) {
   const db = openDb(dbFile);
-  const api = createApi({ db, sbpOptions, log });
+  const backup = createBackup(db, dbFile);
+  const api = createApi({ db, sbpOptions, log, backup, fetchImpl });
 
   const app = express();
   app.disable('x-powered-by');
@@ -38,6 +40,11 @@ export function createApp({ dbFile = 'data/kassa.db', sbpOptions, log = console 
 
   app.use('/api', async (req, res) => {
     const out = await api.handle(toReq(req));
+    if (out.raw) {
+      res.status(out.status).type(out.contentType);
+      if (out.filename) res.attachment(out.filename);
+      return res.send(out.body);
+    }
     res.status(out.status).json(out.body);
   });
 
@@ -49,5 +56,5 @@ export function createApp({ dbFile = 'data/kassa.db', sbpOptions, log = console 
     res.status(500).json({ error: 'Внутренняя ошибка' });
   });
 
-  return { app, db, bus: api.bus, defaultPin: api.defaultPin, ctx: api.ctx };
+  return { app, db, bus: api.bus, defaultPin: api.defaultPin, ctx: api.ctx, api, backup };
 }

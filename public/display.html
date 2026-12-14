@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Экран гостя — Kassapro</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #111317; color: #fff; }
+    header { padding: 22px 32px; font-size: 28px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+    main { flex: 1; display: grid; grid-template-columns: 1fr 420px; gap: 24px; padding: 0 32px 32px; min-height: 0; }
+    .items { background: #1c1f24; border-radius: 18px; padding: 18px 24px; overflow-y: auto; font-size: 22px; }
+    .it { display: flex; justify-content: space-between; gap: 20px; padding: 10px 0; border-bottom: 1px solid #2a2e35; }
+    .side { background: #1c1f24; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
+    .total { font-size: 56px; font-weight: 800; }
+    .disc { color: #3fb950; font-size: 22px; }
+    .qr { background: #fff; border-radius: 16px; padding: 12px; width: 300px; }
+    .qr svg { width: 100%; height: auto; display: block; }
+    .hello { font-size: 40px; font-weight: 700; color: #cfd3d8; }
+    .muted { color: #9aa3ad; }
+  </style>
+</head>
+<body>
+  <header><span id="company">Kassa<span class="pro">pro</span></span><span class="muted num" id="clock"></span></header>
+  <main>
+    <div class="items" id="items"></div>
+    <div class="side" id="side"></div>
+  </main>
+  <script type="module">
+    import { api, requireLogin, money, esc, $, listen } from '/js/common.js';
+
+    // Ikkinchi monitor (mijozga qaragan): kassadagi savat, chegirma, jami summa, QR to'lov.
+    await requireLogin(['cashier']);
+    const s = await api('GET', '/settings');
+    $('#company').textContent = s.company_name;
+    let resetTimer;
+
+    function idle() {
+      $('#items').innerHTML = '';
+      $('#side').innerHTML = `<div class="hello">Добро пожаловать!</div><div class="muted">${esc(s.company_name)}</div>`;
+    }
+    function show(d) {
+      clearTimeout(resetTimer);
+      if (d.qr) {
+        $('#side').innerHTML = `<div class="muted">Оплата по QR (СБП)</div><div class="total num">${money(d.amount)}</div>
+          <div class="qr">${d.qr}</div><div class="muted">Отсканируйте камерой телефона или в приложении банка</div>`;
+        return;
+      }
+      if (d.message) {
+        $('#items').innerHTML = '';
+        $('#side').innerHTML = `<div class="hello">${esc(d.message)}</div>`;
+        resetTimer = setTimeout(idle, 8000);
+        return;
+      }
+      if (!d.items.length) return idle();
+      $('#items').innerHTML = d.items.map((i) => `<div class="it"><span>${esc(i.name)} <span class="muted">× ${i.qty}</span></span><b class="num">${money(i.sum)}</b></div>`).join('');
+      $('#side').innerHTML = `<div class="muted">К оплате</div><div class="total num">${money(d.total)}</div>
+        ${d.discount ? `<div class="disc num">Ваша скидка: ${money(d.discount)}</div>` : ''}`;
+    }
+    idle();
+    listen({ display: show });
+    const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
+    tick();
+    setInterval(tick, 30000);
+  </script>
+</body>
+</html>

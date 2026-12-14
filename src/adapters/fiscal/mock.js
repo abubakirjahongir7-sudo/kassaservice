@@ -32,6 +32,8 @@ export function createMockFiscal() {
     async xReport() {
       return doc({ report: 'X' });
     },
+    async cashIn({ amount }) { return doc({ operation: 'cashIn', amount }); },
+    async cashOut({ amount }) { return doc({ operation: 'cashOut', amount }); },
     async receipt({ type, items, payments, total }) {
       if (!shiftOpen) shiftOpen = true; // sinovda smena avtomatik ochiladi
       return doc({ type, items: items.length, payments, total });

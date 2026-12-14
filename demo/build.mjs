@@ -1,6 +1,7 @@
 // Brauzerda serversiz ishlaydigan demo: bitta HTML fayl (dist/demo.html).
 // Ishga tushirish: npm run build:demo
 import { build } from 'esbuild';
+import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -47,22 +48,30 @@ async function page(file) {
 const backend = await bundle({
   entryPoints: [join(ROOT, 'demo/entry.js')],
   format: 'iife',
-  loader: { '.wasm': 'binary' },
   alias: { 'node:crypto': join(ROOT, 'demo/node-crypto-shim.js') },
   define: { 'process.env.NODE_ENV': '"production"' },
   // sql.js ichidagi Node.js qismi brauzerda ishlamaydi va kerak ham emas
-  external: ['node:fs', 'node:path', 'node:crypto', 'node:url', 'fs', 'path'],
+  external: ['node:fs', 'node:path', 'node:crypto', 'node:url', 'node:net', 'fs', 'path'],
 });
 
 const pages = {
   kassa: await page('kassa.html'),
   kitchen: await page('kitchen.html'),
   admin: await page('admin.html'),
+  display: await page('display.html'),
+  courier: await page('courier.html'),
+  site: await page('order.html'),
 };
 
+// Yon panel katta fayllarni to'liq ochmaydi, shuning uchun hammasi gzip bilan siqiladi
+// va brauzerda (DecompressionStream) ochiladi.
+const gz = (buf) => gzipSync(buf, { level: 9 }).toString('base64');
+const payload = gz(Buffer.from(JSON.stringify({ pages, backend })));
+const wasm = gz(readFileSync(join(ROOT, 'node_modules/sql.js/dist/sql-wasm.wasm')));
+
 const out = read(join(ROOT, 'demo/shell.html'))
-  .replace('/*PAGES*/', () => safe(JSON.stringify(pages)))
-  .replace('/*BACKEND*/', () => safe(JSON.stringify(backend)));
+  .replace('/*PAYLOAD*/', () => JSON.stringify(payload))
+  .replace('/*WASM*/', () => JSON.stringify(wasm));
 
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist/demo.html'), out);

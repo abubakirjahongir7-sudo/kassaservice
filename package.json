@@ -1,5 +1,5 @@
 {
-  "name": "kassaservice",
+  "name": "kassapro",
   "version": "0.1.0",
   "description": "Kassa (POS) dasturi: kassa, oshxona ekrani, admin panel, hisobotlar",
   "type": "module",
@@ -11,7 +11,8 @@
     "start": "node --no-warnings=ExperimentalWarning src/server.js",
     "dev": "node --no-warnings=ExperimentalWarning --watch src/server.js",
     "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js",
-    "build:demo": "node demo/build.mjs"
+    "build:demo": "node demo/build.mjs",
+    "seed": "node --no-warnings=ExperimentalWarning scripts/seed.js"
   },
   "dependencies": {
     "express": "^5.1.0",

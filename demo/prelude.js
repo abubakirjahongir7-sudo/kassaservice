@@ -2,10 +2,10 @@
 // fetch va EventSource so'rovlarini tashqi oynadagi demo-serverga postMessage orqali yuboradi
 // (yon panel kabi himoyalangan muhitda ichki oynalar bir-biriga faqat shu yo'l bilan murojaat qila oladi).
 (() => {
-  const { token, user } = window.__DEMO_SESSION__;
+  const { token, user } = window.__DEMO_SESSION__ ?? {};
 
   // Kirish ma'lumotlari: har bir ekran o'z roli bilan avtomatik kirgan
-  const mem = new Map([['kassa_token', token], ['kassa_user', JSON.stringify(user)]]);
+  const mem = new Map(token ? [['kassa_token', token], ['kassa_user', JSON.stringify(user)]] : []);
   const fakeStorage = {
     getItem: (k) => mem.get(k) ?? null,
     setItem: (k, v) => mem.set(k, String(v)),
@@ -47,6 +47,7 @@
       body: opts.body ? JSON.parse(opts.body) : undefined,
       headers,
     });
+    if (out.raw) return new Response(out.body, { status: out.status, headers: { 'Content-Type': out.contentType } });
     return new Response(JSON.stringify(out.body), { status: out.status, headers: { 'Content-Type': 'application/json' } });
   };
 

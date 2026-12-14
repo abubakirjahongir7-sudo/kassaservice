@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Админ-панель</title>
+  <title>Админ-панель — Kassapro</title>
   <link rel="stylesheet" href="/css/style.css">
   <style>
     body { display: flex; flex-direction: column; min-height: 100vh; }
@@ -31,12 +31,13 @@
     .tip { position: absolute; pointer-events: none; background: #1c1f24; color: #fff; font-size: 12px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -100%); z-index: 3; }
     .chart-max { position: absolute; right: 0; top: 0; font-size: 12px; color: var(--text-secondary); }
     .neg { color: var(--danger); }
+    .list-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
     @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } nav { flex-direction: row; overflow-x: auto; } .two { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <span class="brand" id="company">Админ-панель</span>
+    <span class="brand">Kassa<span class="pro">pro</span></span>
     <span class="spacer"></span>
     <a class="btn" href="/kassa">Касса</a>
     <a class="btn" href="/kitchen" target="_blank">Экран кухни</a>
@@ -48,11 +49,17 @@
       <button data-page="overview">Сегодня</button>
       <button data-page="orders">Заказы</button>
       <button data-page="menu">Меню</button>
+      <button data-page="modifiers">Модификаторы</button>
+      <button data-page="stock">Склад</button>
+      <button data-page="tables">Залы и столы</button>
+      <button data-page="discounts">Скидки</button>
+      <button data-page="customers">Гости</button>
       <button data-page="reports">Отчёты</button>
       <button data-page="expenses">Расходы</button>
       <button data-page="shifts">Смены (Z-отчёты)</button>
       <button data-page="users">Сотрудники</button>
       <button data-page="settings">Настройки</button>
+      <div class="muted" style="margin-top:auto;padding:12px;font-size:12px"><b>Kassa<span class="pro">pro</span></b> · версия 0.2</div>
     </nav>
     <main id="main"></main>
   </div>
