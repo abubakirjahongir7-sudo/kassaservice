@@ -103,3 +103,10 @@ demo/                serversiz demo yig'uvchi (npm run build:demo)
 `npm run build:demo` buyrug'i `dist/demo.html` faylini yaratadi. Bu bitta fayl: uni brauzerda ochsangiz, dastur server va internetsiz ishlaydi (kassa, oshxona, admin, mijoz ekrani, kuryer, sayt — tepadagi yorliqlar orqali). Ichida namuna kafe («Восток»), ombor, chegirmalar va 2 haftalik sinov savdolari bor. Zaxira nusxa demoda ishlamaydi. Sahifa yangilansa, ma'lumotlar qaytadan boshlanadi.
 
 Demo haqiqiy dastur kodini ishlatadi (`src/api.js` va `src/services/`). Faqat baza brauzer ichida (sql.js) ishlaydi.
+
+## Internetga joylash (bepul, sinov uchun)
+
+- **Demo (GitHub Pages):** repo → Settings → Pages → Branch: `gh-pages`, papka `/ (root)` → Save. Bir necha daqiqadan keyin demo `https://<foydalanuvchi>.github.io/kassaservice/` manzilida ochiladi.
+- **Haqiqiy server (Render.com, bepul):** render.com'ga GitHub orqali kiring → New → Blueprint → shu repo. `render.yaml` hamma narsani o'zi sozlaydi. Ishga tushganda namuna kafe ma'lumotlari qo'shiladi.
+  - Bepul tarifda disk doimiy emas: server uxlab qolsa yoki qayta ishga tushsa, baza tozalanadi. Faqat ko'rsatish uchun.
+  - Manzil hammaga ochiq: kirgandan keyin admin PIN-kodini (1234) darhol o'zgartiring.

@@ -1,0 +1,15 @@
+# Render.com (bepul tarif) uchun sozlama: Dashboard → New → Blueprint → shu repo.
+# DIQQAT: bepul tarifda disk doimiy emas — server qayta ishga tushganda baza tozalanadi.
+# Faqat sinov va ko'rsatish uchun. Haqiqiy kafe uchun pullik tarif + Disk yoki noutbukda ishlating.
+services:
+  - type: web
+    name: kassapro
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm run seed; npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: DB_FILE
+        value: data/kassa.db
