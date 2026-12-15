@@ -1,7 +1,25 @@
 // Baza tuzilmasi va yordamchilar (Node.js'ga bog'liq emas — brauzerdagi demoda ham ishlaydi).
 // Barcha pul summalari KOPEYKADA butun son sifatida saqlanadi (100 = 1 ₽).
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+// Eski bazani yangilash: har bir versiya uchun qo'shimchalar (ma'lumot o'chmaydi).
+// Yangi baza uchun hammasi quyidagi SCHEMA ichida allaqachon bor.
+export const MIGRATIONS = {
+  3: [
+    'ALTER TABLE users ADD COLUMN inn TEXT',
+    'ALTER TABLE products ADD COLUMN marked INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE products ADD COLUMN measure INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE products ADD COLUMN measure_unit TEXT NOT NULL DEFAULT 'г'",
+    'ALTER TABLE products ADD COLUMN description TEXT',
+    'ALTER TABLE products ADD COLUMN image TEXT',
+    'ALTER TABLE orders ADD COLUMN receipt_contact TEXT',
+    'ALTER TABLE orders ADD COLUMN ext_status TEXT',
+    'ALTER TABLE orders ADD COLUMN ext_data TEXT',
+    'ALTER TABLE order_items ADD COLUMN marks TEXT',
+    'ALTER TABLE order_payments ADD COLUMN slip TEXT',
+  ],
+};
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -15,6 +33,7 @@ CREATE TABLE IF NOT EXISTS users (
   role        TEXT NOT NULL CHECK (role IN ('cashier','admin','kitchen','courier')),
   pin_hash    TEXT NOT NULL,
   hourly_rate INTEGER NOT NULL DEFAULT 0,
+  inn         TEXT,
   active      INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -50,7 +69,12 @@ CREATE TABLE IF NOT EXISTS products (
   stop         INTEGER NOT NULL DEFAULT 0,
   barcode      TEXT,
   station      TEXT NOT NULL DEFAULT 'kitchen' CHECK (station IN ('kitchen','bar','none')),
-  cook_minutes INTEGER NOT NULL DEFAULT 10
+  cook_minutes INTEGER NOT NULL DEFAULT 10,
+  marked       INTEGER NOT NULL DEFAULT 0,   -- Честный знак: sotishda kod skanerlanadi
+  measure      INTEGER NOT NULL DEFAULT 0,   -- porsiya og'irligi/hajmi (Yandex menyusi uchun)
+  measure_unit TEXT NOT NULL DEFAULT 'г',
+  description  TEXT,
+  image        TEXT     -- rasm fayli nomi (data/images/), Yandex menyusi va sayt uchun
 );
 
 -- Modifikatorlar: sous, o'lcham, qo'shimchalar, kombo tanlovlari
@@ -190,7 +214,10 @@ CREATE TABLE IF NOT EXISTS orders (
   ready_at        TEXT,
   cancelled_at    TEXT,
   refunded_at     TEXT,
-  refund_shift_id INTEGER REFERENCES shifts(id)
+  refund_shift_id INTEGER REFERENCES shifts(id),
+  receipt_contact TEXT,   -- elektron chek uchun telefon yoki email
+  ext_status      TEXT,   -- agregator (Yandex) tomonidagi holat
+  ext_data        TEXT    -- agregatordan kelgan buyurtma (JSON)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orders_external ON orders(source, external_id)
   WHERE external_id IS NOT NULL;
@@ -212,7 +239,8 @@ CREATE TABLE IF NOT EXISTS order_items (
   station      TEXT NOT NULL DEFAULT 'kitchen',
   cook_minutes INTEGER NOT NULL DEFAULT 10,
   cost         INTEGER NOT NULL DEFAULT 0,
-  added_at     TEXT
+  added_at     TEXT,
+  marks        TEXT     -- Честный знак kodlari (JSON massiv)
 );
 
 -- To'lovlar: bitta buyurtma bir necha usulda to'lanishi mumkin (aralash to'lov).
@@ -224,6 +252,7 @@ CREATE TABLE IF NOT EXISTS order_payments (
   method     TEXT NOT NULL CHECK (method IN ('cash','card','sbp','yandex')),
   amount     INTEGER NOT NULL,
   ref        TEXT,
+  slip       TEXT,      -- bank terminali cheki (slip)
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS payments_shift ON order_payments(shift_id);
@@ -276,6 +305,43 @@ CREATE TABLE IF NOT EXISTS stock_moves (
   created_at    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stock_moves_date ON stock_moves(created_at);
+
+-- Tashqi tizimlar (Yandex) uchun berilgan kirish tokenlari
+CREATE TABLE IF NOT EXISTS api_tokens (
+  token      TEXT PRIMARY KEY,
+  client     TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+-- Alohida fiskal hujjatlar: chek korreksiyasi va h.k.
+CREATE TABLE IF NOT EXISTS fiscal_docs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  result     TEXT,
+  user_id    INTEGER,
+  created_at TEXT NOT NULL
+);
+
+-- Честный знак: ЛМ ЧЗ tekshiruvi natijasi (разрешительный режим) — chekka teg 1265 bo'lib yoziladi
+CREATE TABLE IF NOT EXISTS mark_permits (
+  code       TEXT PRIMARY KEY,
+  req_id     TEXT NOT NULL,
+  req_ts     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Integratsiya jurnali (Yandex so'rovlari va javoblari), oxirgi 500 tasi saqlanadi
+CREATE TABLE IF NOT EXISTS integration_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel    TEXT NOT NULL,
+  method     TEXT NOT NULL,
+  path       TEXT NOT NULL,
+  status     INTEGER,
+  request    TEXT,
+  response   TEXT,
+  created_at TEXT NOT NULL
+);
 `;
 
 // Bir nechta so'rovni bitta tranzaksiyada bajarish.

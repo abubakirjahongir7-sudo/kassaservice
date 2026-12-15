@@ -155,25 +155,88 @@ test('to\'liq kun: smena, sotuvlar, qaytarish, Z-hisobot, hisobotlar', async () 
   assert.ok(list[0].zReport);
 });
 
-test('Yandex: kalitsiz kirib bo\'lmaydi, takroriy buyurtma bitta bo\'lib qoladi', async () => {
-  const payload = { id: 'Y-100', comment: 'Без лука', items: [{ name: 'Шаверма классика', price: 35000, quantity: 2 }] };
-  assert.equal((await call('POST', '/api/integrations/yandex/orders', { body: payload })).status, 401);
+test('Yandex Eda: token, menyu, takroriy buyurtma, holat, bekor qilish', async () => {
+  const shav = (await call('GET', '/api/menu', { token: cashier })).data.products.find((p) => p.name === 'Шаверма классика');
+  // Kalitsiz — 401 {reason}
+  const no = await call('GET', '/api/yandex-eda/restaurants');
+  assert.equal(no.status, 401);
+  assert.ok(no.data.reason);
 
-  await call('PATCH', '/api/settings', { token: admin, body: { yandex_token: 'secret-123' } });
+  const cred = (await call('POST', '/api/integrations/yandex/credentials', { token: admin })).data;
   const s = (await call('GET', '/api/settings', { token: admin })).data;
-  assert.equal(s.yandex_token, '********');
+  assert.equal(s.yandex_client_secret, '********');
 
-  const auth = { Authorization: 'Bearer secret-123' };
-  const first = await call('POST', '/api/integrations/yandex/orders', { body: payload, headers: auth });
-  assert.equal(first.status, 201);
-  const again = await call('POST', '/api/integrations/yandex/orders', { body: payload, headers: auth });
-  assert.equal(again.status, 200);
-  assert.equal(again.data.orderId, first.data.orderId);
+  // Token: forma (x-www-form-urlencoded)
+  const tr = await fetch(`${base}/api/yandex-eda/security/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cred.clientId, client_secret: cred.clientSecret, grant_type: 'client_credentials', scope: 'read write' }),
+  });
+  assert.equal(tr.status, 200);
+  const token = (await tr.json()).access_token;
+  const yh = { Authorization: `Bearer ${token}` };
+  const bad = await fetch(`${base}/api/yandex-eda/security/oauth/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cred.clientId, client_secret: 'wrong', grant_type: 'client_credentials' }),
+  });
+  assert.equal(bad.status, 401);
+
+  const comp = await fetch(`${base}/api/yandex-eda/menu/1/composition`, { headers: yh });
+  assert.equal(comp.headers.get('content-type'), 'application/vnd.eats.menu.composition.v2+json');
+  const menu = await comp.json();
+  assert.ok(menu.items.some((i) => i.id === String(shav.id) && i.price === 350 && Array.isArray(i.modifierGroups)));
+  assert.ok(menu.lastChange.includes('T'));
+  const nf = await fetch(`${base}/api/yandex-eda/menu/999/composition`, { headers: yh });
+  assert.equal(nf.status, 404);
+  assert.ok(Array.isArray(await nf.json()));
+
+  const order = {
+    discriminator: 'yandex', eatsId: '261215-1000001', restaurantId: '1', comment: 'Без лука', promos: [], persons: 2,
+    items: [{ id: String(shav.id), name: 'Шаверма классика', quantity: 2, price: 350, modifications: [], promos: [] }],
+    deliveryInfo: { courierArrivementDate: '2026-12-15T13:30:00.000000+03:00', clientName: 'Иван', phoneNumber: '+79000000000' },
+    paymentInfo: { itemsCost: 650, paymentType: 'CARD' },
+  };
+  const post = (b) => fetch(`${base}/api/yandex-eda/order`, {
+    method: 'POST', headers: { ...yh, 'Content-Type': 'application/vnd.eats.order.v2+json' }, body: JSON.stringify(b),
+  });
+  const r1 = await post(order);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('content-type'), 'application/json');
+  const { orderId } = await r1.json();
+  const r2 = await (await post(order)).json();
+  assert.equal(r2.orderId, orderId);
 
   const k = (await call('GET', '/api/kitchen/orders', { token: kitchen })).data;
   const y = k.find((o) => o.source === 'yandex');
-  assert.equal(y.total, 70000);
-  assert.equal(y.comment, 'Без лука');
+  assert.equal(y.total, 65000); // 700 - 50 ₽ Yandex chegirmasi
+  assert.match(y.comment, /Без лука/);
+
+  const st = async () => (await (await fetch(`${base}/api/yandex-eda/order/${orderId}/status`, { headers: yh })).json()).status;
+  assert.equal(await st(), 'ACCEPTED_BY_RESTAURANT');
+  await call('PATCH', `/api/kitchen/orders/${orderId}`, { token: kitchen, body: { status: 'cooking' } });
+  assert.equal(await st(), 'COOKING');
+  const full = await fetch(`${base}/api/yandex-eda/order/${orderId}`, { headers: yh });
+  assert.equal(full.headers.get('content-type'), 'application/vnd.eats.order.v2+json');
+  assert.equal((await full.json()).eatsId, order.eatsId);
+
+  // Stop-listdagi taom — 406
+  await call('PATCH', `/api/products/${shav.id}/stop`, { token: admin, body: { stop: true } });
+  const r406 = await post({ ...order, eatsId: '261215-1000002' });
+  assert.equal(r406.status, 406);
+  assert.equal((await r406.json()).type, 'unavailable_goods');
+  const av = await (await fetch(`${base}/api/yandex-eda/menu/1/availability`, { headers: yh })).json();
+  assert.ok(av.items.some((i) => i.itemId === String(shav.id) && i.stock === 0));
+  await call('PATCH', `/api/products/${shav.id}/stop`, { token: admin, body: { stop: false } });
+
+  // Yandex bekor qildi
+  const del = await fetch(`${base}/api/yandex-eda/order/${orderId}`, {
+    method: 'DELETE', headers: { ...yh, 'Content-Type': 'application/json' }, body: JSON.stringify({ eatsId: order.eatsId, comment: 'Отказ клиента' }),
+  });
+  assert.equal(del.status, 200);
+  assert.equal(await st(), 'CANCELLED');
+  const o = (await call('GET', `/api/orders/${orderId}`, { token: admin })).data;
+  assert.equal(o.paymentStatus, 'refunded');
+  assert.match(o.cancelReason, /Отказ клиента/);
 });
 
 test('menyu: o\'chirilgan taom kassada ko\'rinmaydi, eski buyurtmada qoladi', async () => {
@@ -193,4 +256,45 @@ test('oxirgi adminni o\'chirib bo\'lmaydi, PIN takrorlanmaydi', async () => {
   const adm = users.find((u) => u.role === 'admin');
   assert.equal((await call('PATCH', `/api/users/${adm.id}`, { token: admin, body: { active: false } })).status, 409);
   assert.equal((await call('POST', '/api/users', { token: admin, body: { name: 'Ещё', role: 'cashier', pin: '1111' } })).status, 409);
+});
+
+test('Честный знак, elektron chek, пречек, chek korreksiyasi', async () => {
+  await call('POST', '/api/shifts/open', { token: cashier, body: { cashStart: 0 } });
+  const water = (await call('POST', '/api/products', { token: admin, body: { name: 'Вода 0,5', price: 6000, barcode: '4600439931256', marked: true, measure: 500, measureUnit: 'мл' } })).data;
+  assert.equal(water.marked, true);
+  assert.equal(water.measure, 500);
+  const mark = '0104600439931256215ABCDEFGHIJKL93abcd';
+  const sell = (items, extra = {}) => call('POST', '/api/orders', { token: cashier, body: { items, payment: { method: 'cash' }, ...extra } });
+
+  assert.equal((await sell([{ productId: water.id, qty: 1 }])).status, 400); // kodsiz sotilmaydi
+  assert.equal((await sell([{ productId: water.id, qty: 2, marks: [mark, mark] }])).status, 400); // bir kod ikki marta
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: ['0104600000000000215ABCDEFGHIJKL93abcd'] }])).status, 400); // boshqa tovar kodi
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: [mark] }], { receiptContact: 'abc' })).status, 400);
+  const ok = await sell([{ productId: water.id, qty: 1, marks: [mark] }], { receiptContact: '8 (900) 123-45-67' });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.data.order.receiptContact, '+79001234567');
+  assert.equal(ok.data.order.items[0].marks.length, 1);
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: [mark] }])).status, 400); // allaqachon sotilgan
+
+  // Пречек ochiq buyurtmaga
+  const open = await call('POST', '/api/orders', { token: cashier, body: { items: [{ productId: shaverma.id, qty: 2 }], payLater: true } });
+  const pre = await call('POST', `/api/orders/${open.data.order.id}/prebill`, { token: cashier });
+  assert.equal(pre.status, 200);
+  assert.ok(pre.data.lines.some((l) => /700/.test(l)));
+  await call('POST', `/api/orders/${open.data.order.id}/cancel`, { token: admin, body: { reason: 'тест' } });
+
+  // Chek korreksiyasi
+  assert.equal((await call('POST', '/api/fiscal/correction', { token: cashier, body: {} })).status, 403);
+  assert.equal((await call('POST', '/api/fiscal/correction', { token: admin, body: { amount: 0 } })).status, 400);
+  const corr = await call('POST', '/api/fiscal/correction', { token: admin, body: { amount: 150000, baseDate: today(), method: 'cash' } });
+  assert.equal(corr.status, 200);
+  const docs = await call('GET', '/api/fiscal/docs', { token: admin });
+  assert.equal(docs.data[0].kind, 'sellCorrection');
+  assert.equal(docs.data[0].data.total, 150000);
+
+  // Uskunalar tekshiruvi
+  const chk = await call('GET', '/api/devices/check', { token: admin });
+  assert.equal(chk.status, 200);
+  assert.equal(chk.data.adminPinDefault, true);
+  assert.equal((await call('POST', '/api/auth/login', { body: { pin: '1234' } })).data.mustChangePin, true);
 });

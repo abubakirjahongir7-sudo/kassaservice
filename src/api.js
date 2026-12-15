@@ -18,8 +18,11 @@ import { createStaff } from './services/staff.js';
 import { createFiscal } from './adapters/fiscal/index.js';
 import { createTerminal } from './adapters/terminal/index.js';
 import { createSbp } from './adapters/sbp/index.js';
-import { createYandex } from './adapters/yandex/index.js';
+import { createYandexEda } from './services/yandex-eda.js';
+import { randomBytes } from './services/random.js';
 import { createKitchenPrinter } from './adapters/printer/index.js';
+import { createLmChz } from './adapters/marking/lm-chz.js';
+import { normalizeMark } from '../public/js/marking.js';
 import { createTelegram, dailyReportText } from './adapters/telegram/index.js';
 
 // Javob holat kodi 200 dan farq qilsa: return reply(201, body). Matn (CSV) uchun: raw(text, type, filename)
@@ -45,8 +48,9 @@ const todayStr = () => now().slice(0, 10);
  * @param {object} opts
  * @param {object} opts.db  node:sqlite DatabaseSync (yoki shu ko'rinishdagi obyekt), SCHEMA allaqachon yaratilgan
  * @param {object} [opts.backup] { run(), list() } — zaxira nusxa (faqat serverda)
+ * @param {object} [opts.images] { save(name, bytes), remove(name) } — taom rasmlari (faqat serverda)
  */
-export function createApi({ db, sbpOptions, log = console, backup = null, fetchImpl } = {}) {
+export function createApi({ db, sbpOptions, log = console, backup = null, images = null, fetchImpl } = {}) {
   const bus = new EventBus();
 
   // Sozlamalar o'zgarganda uskuna drayverlari qaytadan yaratiladi.
@@ -56,10 +60,10 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
     adapters = {
       fiscal: createFiscal(settings),
       terminal: createTerminal(settings),
-      sbp: createSbp(settings, sbpOptions),
-      yandex: createYandex(settings, { log }),
+      sbp: createSbp(settings, { ...sbpOptions, fetchImpl }),
       kitchenPrinter: createKitchenPrinter(settings, { log }),
       telegram: createTelegram(settings, { fetchImpl }),
+      lm: createLmChz({ url: settings.lm_url, login: settings.lm_login, password: settings.lm_password, fetchImpl }),
     };
   }
   buildAdapters();
@@ -76,6 +80,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
   const orders = createOrders(ctx, { customers, discounts, stock });
   const reports = createReports(db);
   const expenses = createExpenses(db);
+  const yandexEda = createYandexEda(ctx, { orders });
   const defaultPin = auth.ensureDefaultAdmin();
 
   const id = (req, key = 'id') => {
@@ -129,6 +134,27 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
   route('POST', '/products', 'cashier', (req) => { perm(req, 'menu_edit'); return reply(201, menu.createProduct(body(req))); });
   route('PATCH', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); return menu.updateProduct(id(req), body(req)); });
   route('DELETE', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); menu.deleteProduct(id(req)); return { ok: true }; });
+  // Taom rasmi: { dataUrl: 'data:image/jpeg;base64,...' } (2 MB gacha). null — o'chirish.
+  route('PUT', '/products/:id/image', 'admin', async (req) => {
+    if (!images) throw new AppError(501, 'Фото можно загрузить только на сервере (в демо недоступно)');
+    const pid = id(req);
+    const p = db.prepare('SELECT * FROM products WHERE id = ?').get(pid);
+    if (!p) throw new AppError(404, 'Блюдо не найдено');
+    const dataUrl = body(req).dataUrl;
+    if (p.image) images.remove(p.image);
+    if (!dataUrl) {
+      db.prepare('UPDATE products SET image = NULL WHERE id = ?').run(pid);
+      return { image: null };
+    }
+    const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
+    if (!m) throw new AppError(400, 'Нужна картинка JPG, PNG или WEBP');
+    const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+    if (bytes.length > 2 * 1024 * 1024) throw new AppError(400, 'Фото больше 2 МБ — уменьшите');
+    const name = `p${pid}-${randomBytes(6)}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+    images.save(name, bytes);
+    db.prepare('UPDATE products SET image = ? WHERE id = ?').run(name, pid);
+    return { image: `/img/${name}` };
+  });
   route('PATCH', '/products/:id/stop', 'kitchen', (req) => {
     perm(req, 'stoplist');
     const p = menu.setStop(id(req), Boolean(body(req).stop));
@@ -227,6 +253,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
     return orders.removeItem(id(req), id(req, 'itemId'), body(req));
   });
   route('POST', '/orders/:id/split', 'cashier', (req) => orders.split(id(req), body(req), req.user));
+  route('POST', '/orders/:id/prebill', 'cashier', (req) => orders.prebill(id(req)));
   route('POST', '/orders/:id/cancel', 'cashier', (req) => { perm(req, 'cancel'); return orders.cancel(id(req), body(req)); });
   route('POST', '/orders/:id/fiscal-retry', 'cashier', (req) => orders.retryFiscal(id(req), req.user));
   route('POST', '/orders/:id/refund', 'cashier', (req) => orders.refund(id(req), body(req), perm(req, 'refund')));
@@ -283,23 +310,59 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
     return reply(201, { ok: true, number: o.number, total: o.total });
   });
 
-  // --- Yandex ---
-  // Yandex serveri shu manzilga buyurtma yuboradi (kalit sozlamalarda).
-  route('POST', '/integrations/yandex/orders', 'public', async (req) => {
-    if (!adapters.yandex.verify(req)) throw new AppError(401, 'Unauthorized');
-    const result = await orders.createExternal('yandex', adapters.yandex.toOrder(body(req)));
-    return reply(result.duplicate ? 200 : 201, { ok: true, orderId: result.order.id });
+  // --- Yandex Eda ---
+  // Yandex'ning o'zi murojaat qiladigan manzillar: /api/yandex-eda/... (handle() ichida, pastda).
+  route('GET', '/integrations/yandex', 'admin', () => {
+    const noMeasure = db.prepare('SELECT id, name FROM products WHERE active = 1 AND measure = 0 ORDER BY name').all();
+    return {
+      configured: Boolean(settings.yandex_client_id && settings.yandex_client_secret),
+      clientId: settings.yandex_client_id,
+      restaurantId: settings.yandex_restaurant_id,
+      noMeasure,
+      journal: yandexEda.journal(50).map((j) => ({
+        id: j.id, method: j.method, path: j.path, status: j.status, at: j.created_at,
+        request: j.request, response: j.response,
+      })),
+    };
   });
-  // Sinov uchun: admin panelda "Тестовый заказ Яндекса" tugmasi.
+  // Yandex uchun kirish kalitlarini yaratish (secret faqat shu yerda bir marta ko'rsatiladi)
+  route('POST', '/integrations/yandex/credentials', 'admin', () => {
+    const clientId = `kassapro-${randomBytes(6)}`;
+    const clientSecret = randomBytes(24);
+    settings = saveSettings(db, { yandex_client_id: clientId, yandex_client_secret: clientSecret });
+    db.prepare("DELETE FROM api_tokens WHERE client = 'yandex'").run();
+    buildAdapters();
+    return { clientId, clientSecret };
+  });
+  route('POST', '/orders/:id/accept-external', 'cashier', (req) => {
+    const o = yandexEda.accept(id(req));
+    if (!o) throw new AppError(404, 'Заказ Яндекса не найден');
+    return o;
+  });
+  // Sinov uchun: admin panelda "Тестовый заказ Яндекса" — haqiqiy Yandex formatida, haqiqiy yo'l orqali.
   route('POST', '/integrations/yandex/test-order', 'admin', async () => {
-    const products = db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY RANDOM() LIMIT 2').all();
+    const products = db.prepare('SELECT * FROM products WHERE active = 1 AND stop = 0 AND price > 0 ORDER BY RANDOM() LIMIT 2').all();
     if (products.length === 0) throw new AppError(400, 'Сначала добавьте блюда в меню');
-    const result = await orders.createExternal('yandex', {
-      externalId: `TEST-${Date.now()}`,
-      comment: 'Тестовый заказ',
-      items: products.map((p, i) => ({ name: p.name, price: p.price, qty: i + 1 })),
+    const groups = db.prepare('SELECT g.id, g.min_qty FROM product_modifier_groups pg JOIN modifier_groups g ON g.id = pg.group_id WHERE pg.product_id = ?');
+    const firstMod = db.prepare('SELECT * FROM modifiers WHERE group_id = ? AND active = 1 ORDER BY sort, id LIMIT 1');
+    const items = products.map((p, i) => {
+      const mods = groups.all(p.id).filter((g) => g.min_qty > 0).map((g) => firstMod.get(g.id)).filter(Boolean);
+      const price = (p.price + mods.reduce((a, m) => a + m.price, 0)) / 100;
+      return { id: String(p.id), name: p.name, quantity: i + 1, price, promos: [],
+        modifications: mods.map((m) => ({ id: `m${m.id}`, name: m.name, quantity: 1, price: m.price / 100 })) };
     });
-    return reply(201, result.order);
+    const payload = {
+      discriminator: 'yandex', eatsId: `TEST-${Date.now()}`, restaurantId: settings.yandex_restaurant_id, items,
+      comment: 'Тестовый заказ', promos: [], persons: 1,
+      deliveryInfo: { courierArrivementDate: new Date(Date.now() + 20 * 60000).toISOString(), clientName: 'Тест', phoneNumber: '+70000000000' },
+      paymentInfo: { paymentType: 'CARD', itemsCost: items.reduce((a, it) => a + it.price * it.quantity, 0) },
+    };
+    const token = randomBytes(32);
+    db.prepare("INSERT INTO api_tokens (token, client, expires_at) VALUES (?, 'yandex', ?)").run(token, now(new Date(Date.now() + 60000)));
+    const out = await yandexEda.handle({ method: 'POST', path: '/yandex-eda/order', body: payload, get: (h) => (h.toLowerCase() === 'authorization' ? `Bearer ${token}` : undefined) });
+    db.prepare('DELETE FROM api_tokens WHERE token = ?').run(token);
+    if (out.status !== 200) throw new AppError(400, JSON.stringify(out.body));
+    return reply(201, orders.get(Number(out.body.orderId)));
   });
 
   // --- Telegram hisobot ---
@@ -359,6 +422,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
     return {
       company_name: pub.company_name, delivery_fee: pub.delivery_fee, bonus_percent: pub.bonus_percent,
       bonus_max_percent: pub.bonus_max_percent, site_orders: pub.site_orders,
+      receipt_send: pub.receipt_send, prebill_printer: pub.prebill_printer, marking_lm: pub.marking_lm,
     };
   });
   route('PATCH', '/settings', 'admin', (req) => {
@@ -379,6 +443,74 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
       });
     } catch (e) { return { ok: false, error: e.message }; }
   });
+  // Честный знак, разрешительный режим: kassa har bir skanerlangan kodni shu yerdan tekshiradi
+  route('POST', '/marking/check', 'cashier', async (req) => {
+    const code = normalizeMark(body(req).code);
+    if (!code) throw new AppError(400, 'Это не код маркировки');
+    if (settings.marking_lm !== '1') return { ok: true, skipped: true, code };
+    const r = await adapters.lm.check(code).catch((e) => ({ ok: false, error: e.message }));
+    if (!r.ok) throw new AppError(409, r.error);
+    db.prepare('INSERT INTO mark_permits (code, req_id, req_ts, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET req_id = excluded.req_id, req_ts = excluded.req_ts, created_at = excluded.created_at')
+      .run(code, r.reqId, String(r.reqTimestamp ?? ''), now());
+    db.prepare("DELETE FROM mark_permits WHERE created_at < datetime('now', 'localtime', '-3 days')").run();
+    return { ok: true, code };
+  });
+  route('GET', '/devices/marking', 'admin', async () => (settings.marking_lm === '1' ? adapters.lm.status() : { ok: true, off: true }));
+  // Bank terminali: kunni yopish (сверка итогов) qo'lda
+  route('POST', '/devices/terminal/close-day', 'admin', async () => {
+    if (!adapters.terminal.closeDay) return { ok: false, error: 'Для этого терминала сверка делается на самом терминале' };
+    try { return await adapters.terminal.closeDay(); } catch (e) { return { ok: false, error: e.message }; }
+  });
+  // SBP: 1 ₽ lik sinov to'lovi yaratiladi va darhol bekor qilinadi (kalitlar to'g'riligini tekshirish)
+  route('POST', '/devices/sbp/test', 'admin', async () => {
+    try {
+      const p = await adapters.sbp.create({ amount: 100, description: 'Проверка подключения' });
+      await adapters.sbp.cancel(p.id);
+      return { ok: true, driver: adapters.sbp.name, qrPayload: p.qrPayload };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+  // Hamma uskunalarni bir joyda tekshirish
+  route('GET', '/devices/check', 'admin', async () => {
+    const out = {};
+    try { out.fiscal = { driver: adapters.fiscal.name, ...(await adapters.fiscal.status()) }; } catch (e) { out.fiscal = { ok: false, error: e.message }; }
+    out.terminal = { driver: adapters.terminal.name, ok: true };
+    out.sbp = { driver: adapters.sbp.name, ok: settings.sbp_driver !== 'tbank' || Boolean(settings.tbank_terminal_key && settings.tbank_password) };
+    out.kitchenPrinter = { driver: adapters.kitchenPrinter?.name ?? 'none', ok: true };
+    out.telegram = { ok: adapters.telegram.configured };
+    out.marking = settings.marking_lm === '1' ? await adapters.lm.status() : { ok: true, off: true };
+    out.yandex = {
+      ok: Boolean(settings.yandex_client_id),
+      lastRequest: db.prepare("SELECT created_at, path, status FROM integration_log WHERE channel = 'yandex' ORDER BY id DESC LIMIT 1").get() ?? null,
+    };
+    out.backup = backup ? { ok: true, last: backup.list().files?.[0] ?? null } : { ok: false, error: 'только на сервере' };
+    out.adminPinDefault = auth.byPin('1234')?.role === 'admin';
+    return out;
+  });
+
+  // --- Fiskal hujjatlar: chek korreksiyasi ---
+  route('GET', '/fiscal/docs', 'admin', () => db.prepare('SELECT * FROM fiscal_docs ORDER BY id DESC LIMIT 100').all()
+    .map((d) => ({ ...d, data: JSON.parse(d.data), result: d.result ? JSON.parse(d.result) : null })));
+  route('POST', '/fiscal/correction', 'admin', async (req) => {
+    const b = body(req);
+    const kind = b.kind === 'sellReturnCorrection' ? 'sellReturnCorrection' : 'sellCorrection';
+    const amount = Number(b.amount);
+    if (!Number.isInteger(amount) || amount <= 0) throw new AppError(400, 'Укажите сумму');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.baseDate ?? ''))) throw new AppError(400, 'Укажите дату, когда была продажа без чека');
+    const method = b.method === 'cash' ? 'cash' : 'electronically';
+    const name = String(b.name ?? '').trim().slice(0, 128) || 'Товары / услуги общепита';
+    const data = { kind, correctionType: b.instruction ? 'instruction' : 'self', baseDate: b.baseDate.replaceAll('-', '.'),
+      baseNumber: String(b.baseNumber ?? '').slice(0, 32), items: [{ name, qty: 1, sum: amount, vat: b.vat || 'none' }],
+      payments: [{ type: method, sum: amount }], total: amount };
+    let result;
+    try {
+      result = await adapters.fiscal.correction({ ...data, cashier: req.user.name, inn: db.prepare('SELECT inn FROM users WHERE id = ?').get(req.user.id)?.inn });
+    } catch (e) { result = { ok: false, error: e.message }; }
+    db.prepare('INSERT INTO fiscal_docs (kind, data, result, user_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(kind, JSON.stringify(data), JSON.stringify(result), req.user.id, now());
+    if (!result.ok) throw new AppError(502, `Касса: ${result.error}`);
+    return result;
+  });
+
   route('GET', '/backups', 'admin', () => (backup ? backup.list() : { supported: false, files: [] }));
   route('POST', '/backups', 'admin', async () => {
     if (!backup) throw new AppError(501, 'Резервные копии делаются только на сервере (в демо недоступно)');
@@ -405,6 +537,10 @@ export function createApi({ db, sbpOptions, log = console, backup = null, fetchI
    * Qaytaradi: { status, body } (matnli javobda yana raw, contentType, filename). Xatolar ham shu ko'rinishda.
    */
   async function handle(req) {
+    if (req.path === '/yandex-eda' || req.path.startsWith('/yandex-eda/')) {
+      const out = await yandexEda.handle(req);
+      return { status: out.status, body: out.body, json: true, contentType: out.contentType };
+    }
     try {
       for (const r of routes) {
         if (r.method !== req.method) continue;

@@ -36,8 +36,9 @@
     async function submit() {
       if (pin.length < 4) return;
       try {
-        const { token, user } = await api('POST', '/auth/login', { pin });
+        const { token, user, mustChangePin } = await api('POST', '/auth/login', { pin });
         session.save(token, user);
+        if (mustChangePin) localStorage.setItem('kp_must_change_pin', '1'); else localStorage.removeItem('kp_must_change_pin');
         const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
         location.href = safeNext || HOME[user.role];
       } catch (e) {

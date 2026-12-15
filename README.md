@@ -30,48 +30,48 @@ Kafe va fastfud uchun kassa dasturi (POS). Noutbukda ishlaydi, brauzer orqali oc
 
 ## Uskunalar holati
 
-Har bir uskuna uchun dasturda alohida "rozetka" (drayver) bor. Hozir hammasi **sinov rejimida** ishlaydi. Haqiqiy uskuna ulanganda faqat o'sha qism o'zgaradi.
+Har bir uskuna uchun dasturda alohida drayver bor. Hammasi yozilgan va soxta (mock) javoblar bilan sinalgan.
+Haqiqiy qurilma/kalit kelganda **faqat Admin → Настройки'da tanlanadi**, kod o'zgarmaydi.
+Mijoz nimalarni olib berishi kerakligi: [docs/checklist-klient.md](docs/checklist-klient.md) (rus tilida).
 
-| Qism | Hozir | Haqiqiy ulash uchun kerak |
+| Qism | Drayver | Holat |
 |---|---|---|
-| Chek printeri | Sinov (chek faqat dasturda) | ATOL registratori + "ATOL Web Server" drayveri. Kod tayyor (`src/adapters/fiscal/atol.js`), haqiqiy qurilmada sinash kerak |
-| Karta terminali | Sinov yoki "alohida terminal" rejimi | Bank tanlanadi → uning drayveri `src/adapters/terminal/` ga qo'shiladi |
-| QR (SBP) | Sinov (5 soniyada "to'landi") | Bank shartnomasi va API kalitlari → `src/adapters/sbp/` |
-| Yandex | Kirish manzili tayyor + sinov buyurtma | Yandex bilan shartnoma, API hujjati va kalitlar → `src/adapters/yandex/` |
-| Oshxona/bar printeri | Sinov | Tarmoq printeri (ESC/POS, 9100-port). Kod tayyor (`src/adapters/printer/`), haqiqiy printerda sinalmagan |
-| Telegram hisobot | Kod tayyor | Bot tokeni va chat ID → Admin → Настройки. Haqiqiy botda sinalmagan |
-
-"Alohida terminal" rejimi hozir ham haqiqiy ishda ishlatilsa bo'ladi. Kassir summani terminalga o'zi kiritadi, keyin kassada "Оплата прошла" tugmasini bosadi.
+| Fiskal registrator (54-ФЗ) | ATOL Web Server (`src/adapters/fiscal/atol.js`) | Sotuv, qaytarish, chegirma qatorlarini bo'lish, kassir INN, elektron chek (SMS/email), Честный знак kodini tekshirish (ФФД 1.2), chek korreksiyasi, пречек, smena ochish/yopish, X/Z. Haqiqiy kassada birinchi kun sinash kerak |
+| Честный знак | kassa + ATOL + ЛМ ЧЗ (`src/adapters/marking/lm-chz.js`) | DataMatrix skanerlash (ruscha klaviatura va GS ajratgich muammolari hal qilingan), GTIN tekshiruvi, takror sotishni taqiqlash, разрешительный режим (ЛМ ЧЗ orqali sotuvdan oldin tekshirish, chekka teg 1265) |
+| Karta terminali | Sberbank UPOS / `sb_pilot.exe` (`src/adapters/terminal/sber-upos.js`) yoki "alohida terminal" | To'lov, qaytarish, сверка итогов (smena yopilganda avtomatik), slip chiqarish |
+| QR (SBP) | T-Bank API v2 (`src/adapters/sbp/tbank.js`) | QR yaratish, holatni kuzatish, bekor qilish, qaytarish. Token imzosi bank hujjatidagi misol bilan tekshirilgan |
+| Yandex Eda | POS-integratsiya API (`src/services/yandex-eda.js`) | Token, menyu (rasm, og'irlik, modifikatorlar), stop-list, buyurtma qabul qilish, holatlar, bekor qilish, ish vaqti, jurnal. Yandex'ning rasmiy Postman testlari: 36/36 o'tdi |
+| Oshxona/bar printeri | ESC/POS tarmoq printeri (9100-port) | Бегунки va пречек |
+| Telegram | Bot | Kunlik hisobot va bazaning zaxira nusxasi |
 
 ## O'rnatish (Windows noutbuk)
 
-1. **Node.js 22** (yoki undan yangi) versiyasini o'rnating: https://nodejs.org (LTS versiya).
-2. Loyihani yuklab oling (GitHub → Code → Download ZIP) va papkaga oching.
-3. Shu papkada terminal (PowerShell) oching va bir marta yozing:
-   ```
-   npm install
-   ```
-4. Ishga tushirish:
-   ```
-   npm start
-   ```
-5. Brauzerda oching: `http://localhost:3000`
+1. Loyihani noutbukga yuklab oling (GitHub → Code → Download ZIP yoki `git clone`).
+2. `windows\install.bat` ni ikki marta bosing. U Node.js'ni o'rnatadi (bo'lmasa), paketlarni o'rnatadi,
+   kompyuter yoqilganda avtomatik ishga tushishni va ish stolida "Kassapro" yorlig'ini qo'yadi.
+3. Kassa alohida oynada (Edge, to'liq ekran) ochiladi. Server qulasa — 3 soniyada o'zi qayta ishga tushadi.
+4. Yangilash: `windows\update.bat` (bazadan oldin nusxa oladi).
 
-**Birinchi kirish:** administrator PIN-kodi `1234`. Admin panel → "Сотрудники" bo'limida uni darhol o'zgartiring va kassirlarni qo'shing.
+**Birinchi kirish:** administrator PIN-kodi `1234`. Kirgan zahoti dastur yangi PIN qo'yishni talab qiladi.
 
-**Oshxona planshetini ulash:** planshet noutbuk bilan bir Wi-Fi tarmog'ida bo'lishi kerak. `npm start` ekranda `http://192.168.x.x:3000/kitchen` ko'rinishidagi manzilni chiqaradi. Shu manzilni planshet brauzerida oching.
+**Admin → Проверка оборудования** — hamma uskunalar holati bir joyda (kassa, terminal, SBP, printer, Yandex, Telegram, zaxira).
 
-**Ma'lumotlar** `data/kassa.db` faylida saqlanadi. Dastur har kuni `data/backups/` papkasiga zaxira nusxa oladi (oxirgi 14 tasi saqlanadi). Baribir vaqti-vaqti bilan nusxani boshqa joyga (fleshka, bulut) ham ko'chiring.
+**Oshxona planshetini ulash:** planshet noutbuk bilan bir Wi-Fi tarmog'ida bo'lishi kerak. Server `http://192.168.x.x:3000/kitchen` manzilini chiqaradi (`data\server.log`). Shu manzilni planshet brauzerida oching.
 
-**Yangilash:** 0.1 versiyadagi eski baza yangi tuzilmaga to'g'ri kelmaydi. Dastur uni o'chirmaydi: `kassa.v0-<vaqt>.bak` nomi bilan saqlab, yangi bo'sh baza ochadi.
+**Ma'lumotlar** `data/kassa.db` faylida. Har kuni `data/backups/` ga zaxira nusxa olinadi (oxirgi 14 tasi), xohlasangiz Telegram'ga ham yuboriladi.
 
-**Sinov ma'lumotlari:** bo'sh bazani namuna kafe bilan to'ldirish uchun `npm run seed` (PIN: admin 1234, kassir 1111, oshxona 2222, kuryer 3333). Haqiqiy kafe bazasida ishlatmang.
+**Yangilash va eski baza:** 0.2 versiya bazasi (v2) avtomatik yangi tuzilmaga o'tkaziladi, oldin `kassa.db.v2-<vaqt>.bak` nusxasi olinadi. Ma'lumotlar saqlanadi.
+
+**Internetga chiqarish (Yandex Eda va onlayn buyurtma uchun):** Cloudflare Tunnel — qarang [docs/checklist-klient.md](docs/checklist-klient.md), 7-band.
+
+**Sinov ma'lumotlari:** `npm run seed` (PIN: admin 1234, kassir 1111, oshxona 2222, kuryer 3333). Haqiqiy kafe bazasida ishlatmang.
 
 ## Birinchi ish kuni (qisqa yo'riqnoma)
 
 1. Admin → **Меню**: kategoriyalar va taomlarni narxi bilan qo'shing.
 2. Admin → **Сотрудники**: kassir va oshpazni o'z PIN-kodi bilan qo'shing.
-3. Admin → **Настройки**: zavedeniye nomi, soliq tizimi, terminal rejimi.
+3. Admin → **Настройки**: zavedeniye nomi, soliq tizimi, kassa (ATOL), terminal, SBP kalitlari.
+   Admin → **Проверка оборудования**: hamma yashil bo'lishi kerak.
 4. Kassir kiradi → **Открыть смену** → sotadi.
 5. Kun oxirida → **Закрыть смену** (Z-hisobot).
 6. Admin → **Отчёты** va **Расходы**: kunlik va oylik natijalar.
@@ -90,9 +90,13 @@ src/
   app.js             HTTP server (Express)
   sql.js, db.js      baza tuzilmasi
   services/          biznes-logika: menyu, buyurtmalar, smenalar, hisobotlar, xodimlar
-  adapters/          uskunalar: fiscal (chek), terminal, sbp, yandex, printer, telegram
+  services/yandex-eda.js  Yandex Eda POS-integratsiya (Yandex o'zi murojaat qiladi: /api/yandex-eda/...)
+  adapters/          uskunalar: fiscal (ATOL), terminal (Sber UPOS), sbp (T-Bank), printer, telegram
   seed.js            namuna ma'lumotlar (demo va npm run seed)
   backup.js          kunlik zaxira nusxa
+public/js/marking.js Честный знак kodini tozalash (kassa va server uchun umumiy)
+windows/             install.bat, start.bat, update.bat, tunnel.bat
+docs/                mijoz uchun ro'yxat (uskunalar, shartnomalar, kalitlar)
 public/              ekranlar: kirish, kassa, oshxona, mijoz ekrani, kuryer, onlayn buyurtma, admin
 test/                avtomatik testlar
 demo/                serversiz demo yig'uvchi (npm run build:demo)

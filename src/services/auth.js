@@ -22,7 +22,14 @@ function validPin(pin) {
   return pin;
 }
 
-const publicUser = (u) => u && { id: u.id, name: u.name, role: u.role, active: Boolean(u.active), hourlyRate: u.hourly_rate ?? 0 };
+const publicUser = (u) => u && { id: u.id, name: u.name, role: u.role, active: Boolean(u.active), hourlyRate: u.hourly_rate ?? 0, inn: u.inn ?? '' };
+
+// Kassir INN (chekda "Кассир" yonida chiqadi, ixtiyoriy): 12 raqam
+function innValue(v) {
+  const s = String(v ?? '').trim();
+  if (s && !/^\d{12}$/.test(s)) throw badRequest('ИНН сотрудника — 12 цифр');
+  return s || null;
+}
 
 function rate(v) {
   const n = Number(v ?? 0);
@@ -67,7 +74,8 @@ export function createAuth(db) {
       failures.delete(ip);
       const token = randomBytes(24).toString('hex');
       db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, user.id);
-      return { token, user: publicUser(user) };
+      // Standart PIN (1234) bilan kirgan administrator uni darhol almashtirishi kerak
+      return { token, user: publicUser(user), mustChangePin: user.role === 'admin' && pin === '1234' };
     },
 
     // PIN orqali xodimni topish (kassada ruxsat so'ralganda, ish vaqti belgilashda)
@@ -93,16 +101,17 @@ export function createAuth(db) {
       return db.prepare('SELECT * FROM users ORDER BY active DESC, name').all().map(publicUser);
     },
 
-    createUser({ name, role, pin, hourlyRate }) {
+    createUser({ name, role, pin, hourlyRate, inn }) {
       name = requiredText(name, 'имя', 60);
       if (!ROLES.includes(role)) throw badRequest('Неверная роль');
       validPin(pin);
       if (pinTaken(pin)) throw conflict('Такой PIN уже занят');
-      const r = db.prepare('INSERT INTO users (name, role, pin_hash, hourly_rate) VALUES (?, ?, ?, ?)').run(name, role, hashPin(pin), rate(hourlyRate));
+      const r = db.prepare('INSERT INTO users (name, role, pin_hash, hourly_rate, inn) VALUES (?, ?, ?, ?, ?)')
+        .run(name, role, hashPin(pin), rate(hourlyRate), innValue(inn));
       return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(r.lastInsertRowid));
     },
 
-    updateUser(id, { name, role, pin, active, hourlyRate }) {
+    updateUser(id, { name, role, pin, active, hourlyRate, inn }) {
       const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
       if (!u) throw notFound('Сотрудник не найден');
       const next = {
@@ -111,10 +120,12 @@ export function createAuth(db) {
         active: active !== undefined ? (active ? 1 : 0) : u.active,
         pin_hash: u.pin_hash,
         hourly_rate: hourlyRate !== undefined ? rate(hourlyRate) : u.hourly_rate,
+        inn: inn !== undefined ? innValue(inn) : u.inn,
       };
       if (!ROLES.includes(next.role)) throw badRequest('Неверная роль');
       if (pin) {
         validPin(pin);
+        if (u.role === 'admin' && pin === '1234') throw badRequest('Придумайте другой PIN, не 1234');
         if (pinTaken(pin, u.id)) throw conflict('Такой PIN уже занят');
         next.pin_hash = hashPin(pin);
       }
@@ -123,8 +134,8 @@ export function createAuth(db) {
         const admins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1").get().c;
         if (admins <= 1) throw conflict('Нельзя отключить последнего администратора');
       }
-      db.prepare('UPDATE users SET name = ?, role = ?, active = ?, pin_hash = ?, hourly_rate = ? WHERE id = ?')
-        .run(next.name, next.role, next.active, next.pin_hash, next.hourly_rate, id);
+      db.prepare('UPDATE users SET name = ?, role = ?, active = ?, pin_hash = ?, hourly_rate = ?, inn = ? WHERE id = ?')
+        .run(next.name, next.role, next.active, next.pin_hash, next.hourly_rate, next.inn, id);
       if (!next.active || pin) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     },

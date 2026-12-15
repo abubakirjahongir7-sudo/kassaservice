@@ -37,5 +37,17 @@ export function createTelegram(settings, { fetchImpl = globalThis.fetch } = {}) 
       if (!res.ok || !body?.ok) throw new Error(`Telegram: ${body?.description ?? `HTTP ${res.status}`}`);
       return { ok: true };
     },
+    // Fayl yuborish (zaxira nusxa). Telegram bot cheklovi — 50 MB.
+    async sendDocument(bytes, filename, caption = '') {
+      if (!settings.telegram_token || !settings.telegram_chat_id) throw new Error('Не указан токен бота или chat id');
+      const form = new FormData();
+      form.append('chat_id', settings.telegram_chat_id);
+      if (caption) form.append('caption', caption);
+      form.append('document', new Blob([bytes]), filename);
+      const res = await fetchImpl(`https://api.telegram.org/bot${settings.telegram_token}/sendDocument`, { method: 'POST', body: form });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.ok) throw new Error(`Telegram: ${body?.description ?? `HTTP ${res.status}`}`);
+      return { ok: true };
+    },
   };
 }
