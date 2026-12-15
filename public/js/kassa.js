@@ -5,6 +5,7 @@ import {
   listen, beep, debounce, METHOD, STATUS, ORDER_TYPE, SOURCE, DELIVERY, time,
 } from '/js/common.js';
 import { openMenuEditor } from '/js/kassa-menu.js';
+import { normalizeMark, looksLikeMark, gtinMatches, markGtin } from '/js/marking.js';
 
 const state = {
   user: null,
@@ -27,6 +28,7 @@ const state = {
   shift: null,
   payConfig: null,
   busy: false,
+  receiptContact: null, // elektron chek: mijoz telefoni yoki emaili
 };
 
 const productById = (id) => state.menu.products.find((p) => p.id === id);
@@ -60,18 +62,77 @@ function renderGrid() {
   $$('#grid .tile').forEach((t) => t.addEventListener('click', () => addProduct(productById(Number(t.dataset.id)))));
 }
 
-function addProduct(p) {
+function addProduct(p, mark = null) {
   if (!p) return;
   if (p.stop) return toast(`«${p.name}» в стоп-листе`, 'error');
-  if (p.modifierGroupIds.length) return chooseModifiers(p);
-  addLine(p, [], null);
+  if (p.marked && !mark) return scanMark(p);
+  if (p.modifierGroupIds.length && !p.marked) return chooseModifiers(p);
+  addLine(p, [], null, 1, mark);
 }
 
-function addLine(p, modifiers, comment, qty = 1) {
+// --- Честный знак: har bir donaning kodi skanerlanadi ---
+const cartMarks = () => new Set(state.cart.flatMap((l) => l.marks ?? []));
+
+function acceptMark(p, raw) {
+  const code = normalizeMark(raw);
+  if (!code) { toast('Это не код маркировки. Сканируйте квадратный код DataMatrix на упаковке', 'error'); beep?.(); return null; }
+  if (!gtinMatches(p.barcode, code)) { toast(`Код не от товара «${p.name}»`, 'error'); return null; }
+  if (cartMarks().has(code)) { toast('Этот код уже в заказе', 'error'); return null; }
+  return code;
+}
+
+// Разрешительный режим: kod Честный знак'da (ЛМ ЧЗ) tekshiriladi, keyin savatga qo'shiladi
+async function permitOk(code) {
+  if (state.settings.marking_lm !== '1') return true;
+  try {
+    await api('POST', '/marking/check', { code });
+    return true;
+  } catch (e) {
+    toast(e.message, 'error');
+    beep?.();
+    return false;
+  }
+}
+
+function scanMark(p) {
+  const m = modal(`<h2>${esc(p.name)}</h2>
+    <div class="center" style="font-size:42px;margin:6px 0">▦</div>
+    <div class="center"><b>Сканируйте код маркировки</b><div class="muted">квадратный код DataMatrix на бутылке / упаковке</div></div>
+    <input class="input" id="mk" autocomplete="off" style="margin-top:12px" placeholder="код появится здесь">
+    <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="ok">Добавить</button></div>`);
+  const input = $('#mk', m.el);
+  input.focus();
+  const go = async () => {
+    const code = acceptMark(p, input.value);
+    input.value = '';
+    if (!code || !(await permitOk(code))) return input.focus();
+    m.close();
+    addLine(p, [], null, 1, code);
+  };
+  $('#ok', m.el).addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+}
+
+// Skaner bilan to'g'ridan-to'g'ri kod o'qilganda — mahsulotni GTIN bo'yicha topamiz
+function addByMark(raw) {
+  const code = normalizeMark(raw);
+  if (!code) return false;
+  const p = state.menu.products.find((x) => x.marked && x.barcode && gtinMatches(x.barcode, code));
+  if (!p) { toast(`Товар с кодом ${markGtin(code)} не найден в меню. Укажите штрихкод в карточке блюда`, 'error'); return true; }
+  if (p.stop) { toast(`«${p.name}» в стоп-листе`, 'error'); return true; }
+  if (cartMarks().has(code)) { toast('Этот код уже в заказе', 'error'); return true; }
+  permitOk(code).then((ok) => { if (ok) addLine(p, [], null, 1, code); });
+  return true;
+}
+
+function addLine(p, modifiers, comment, qty = 1, mark = null) {
   const key = `${p.id}|${modifiers.map((m) => `${m.id}x${m.qty}`).join(',')}|${comment ?? ''}`;
   const line = state.cart.find((l) => l.key === key);
-  if (line) line.qty += qty;
-  else {
+  if (line && mark) { line.marks.push(mark); line.qty = line.marks.length; }
+  else if (line) line.qty += qty;
+  else if (mark) {
+    state.cart.push({ key, productId: p.id, name: p.name, price: p.price, qty: 1, modifiers: [], comment, marks: [mark] });
+  } else {
     const price = p.price + modifiers.reduce((a, m) => a + m.price * m.qty, 0);
     state.cart.push({ key, productId: p.id, name: p.name, price, qty, modifiers, comment });
   }
@@ -133,6 +194,10 @@ function chooseModifiers(p) {
 function changeQty(key, delta) {
   const l = state.cart.find((x) => x.key === key);
   if (!l) return;
+  if (l.marks) {
+    if (delta > 0) return scanMark(productById(l.productId));
+    l.marks.pop();
+  }
   l.qty += delta;
   if (l.qty <= 0) state.cart = state.cart.filter((x) => x !== l);
   cartChanged();
@@ -146,6 +211,7 @@ function resetOrder() {
   state.discountPin = null;
   state.promoCode = null;
   state.bonusUse = 0;
+  state.receiptContact = null;
   state.delivery = null;
   state.table = null;
   state.guests = null;
@@ -169,7 +235,7 @@ function renderCart() {
   const fresh = state.cart.map((l) => `
       <div class="line">
         <div>${esc(l.name)}${l.modifiers.length ? `<div class="mods">${esc(modsText(l.modifiers))}</div>` : ''}
-          ${l.comment ? `<div class="mods">! ${esc(l.comment)}</div>` : ''}<div class="muted num">${money(l.price)}</div></div>
+          ${l.comment ? `<div class="mods">! ${esc(l.comment)}</div>` : ''}<div class="muted num">${money(l.price)}${l.marks ? ` · <span title="Коды маркировки отсканированы">▦ ${l.marks.length}</span>` : ''}</div></div>
         <div class="sum num">${money(l.price * l.qty)}</div>
         <div class="qty"><button data-minus="${esc(l.key)}">−</button><b class="num">${l.qty}</b><button data-plus="${esc(l.key)}">+</button></div>
       </div>`).join('');
@@ -183,6 +249,9 @@ function renderCart() {
   // Kontekst tugmalari
   $('#custBtn').textContent = state.customer ? `👤 ${state.customer.name || state.customer.phone} · ${Math.floor(state.customer.bonus / 100)} б.` : '👤 Гость';
   $('#custBtn').classList.toggle('primary', Boolean(state.customer));
+  $('#rcptBtn').classList.toggle('hidden', state.settings.receipt_send !== '1');
+  $('#rcptBtn').textContent = state.receiptContact ? `🧾 ${state.receiptContact}` : '🧾 Эл. чек';
+  $('#rcptBtn').classList.toggle('primary', Boolean(state.receiptContact));
   $('#discBtn').textContent = state.discount ? `％ ${state.discount.name}` : state.promoCode ? `％ ${state.promoCode}` : '％ Скидка';
   $('#discBtn').classList.toggle('primary', Boolean(state.discount || state.promoCode));
   $('#tableBtn').classList.toggle('hidden', state.orderType !== 'hall' || Boolean(o));
@@ -208,6 +277,7 @@ function renderCart() {
   if (!o && state.cart.length) acts.push('<button class="btn" id="laterBtn">На кухню без оплаты</button>');
   if (o && state.cart.length) acts.push('<button class="btn primary" id="addToBtn">Добавить в заказ</button>');
   if (o && !state.cart.length) {
+    acts.push('<button class="btn" id="prebillBtn">Пречек</button>');
     acts.push('<button class="btn" id="splitBtn">Разделить счёт</button>');
     acts.push('<button class="btn danger" id="cancelOrderBtn">Отменить заказ</button>');
   }
@@ -216,6 +286,7 @@ function renderCart() {
   $('#laterBtn')?.addEventListener('click', sendLater);
   $('#addToBtn')?.addEventListener('click', addToOpen);
   $('#splitBtn')?.addEventListener('click', splitOrder);
+  $('#prebillBtn')?.addEventListener('click', printPrebill);
   $('#cancelOrderBtn')?.addEventListener('click', cancelOrder);
   $('#leaveBtn')?.addEventListener('click', resetOrder);
 
@@ -263,7 +334,9 @@ const pushDisplay = debounce(() => {
   }).catch(() => {});
 }, 300);
 
-const itemsPayload = () => state.cart.map((l) => ({ productId: l.productId, qty: l.qty, modifiers: l.modifiers.map((m) => ({ id: m.id, qty: m.qty })), comment: l.comment }));
+const itemsPayload = () => state.cart.map((l) => ({
+  productId: l.productId, qty: l.qty, modifiers: l.modifiers.map((m) => ({ id: m.id, qty: m.qty })), comment: l.comment, marks: l.marks,
+}));
 
 function newOrderBody() {
   return {
@@ -698,6 +771,32 @@ function cashOpDialog() {
   });
 }
 
+// Elektron chek: SMS yoki email (OFD yuboradi)
+async function receiptDialog() {
+  const v = await promptText('Электронный чек', {
+    label: 'Телефон или e-mail гостя (чек придёт от ОФД)', value: state.receiptContact ?? state.customer?.phone ?? '', required: false,
+  });
+  if (v === null) return;
+  const t = v.trim();
+  if (t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) && ![10, 11].includes(t.replace(/\D/g, '').length)) return toast('Укажите телефон или e-mail', 'error');
+  state.receiptContact = t || null;
+  renderCart();
+}
+
+// Пречек — mehmonga hisob (fiskal chek emas)
+async function printPrebill() {
+  const o = state.openOrder;
+  if (!o) return;
+  try {
+    const r = await api('POST', `/orders/${o.id}/prebill`);
+    if (r.printed === false || r.ok === false) {
+      modal(`<h2>Пречек · заказ №${o.number}</h2><pre style="font-size:13px;white-space:pre-wrap">${esc((r.lines ?? []).join('\n'))}</pre>
+        <div class="muted">${esc(r.error ?? 'Принтер для пречека не выбран — покажите гостю экран')}</div>
+        <div class="actions"><button class="btn primary" data-close>Закрыть</button></div>`);
+    } else toast('Пречек напечатан', 'ok');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 // ---------- To'lov ----------
 async function submit(payment) {
   if (state.busy) return null;
@@ -706,11 +805,12 @@ async function submit(payment) {
   const o = state.openOrder;
   const opts = { overridePin: state.discountPin ?? undefined };
   try {
-    const extra = { discountId: state.discount?.id, promoCode: state.promoCode ?? undefined, customerId: state.customer?.id, bonusUse: state.bonusUse || undefined };
+    const extra = { discountId: state.discount?.id, promoCode: state.promoCode ?? undefined, customerId: state.customer?.id, bonusUse: state.bonusUse || undefined,
+      receiptContact: state.receiptContact ?? undefined };
     const body = Array.isArray(payment) ? { payments: payment } : { payment };
     const res = o
       ? await api('POST', `/orders/${o.id}/pay`, { ...extra, ...body }, opts)
-      : await api('POST', '/orders', { ...newOrderBody(), ...body }, opts);
+      : await api('POST', '/orders', { ...newOrderBody(), ...body, receiptContact: state.receiptContact ?? undefined }, opts);
     resetOrder();
     showDone(res);
     refreshOpenCount();
@@ -899,11 +999,15 @@ async function showOrders() {
       <td class="r num">${money(o.total)}</td>
       <td>${o.paymentStatus === 'refunded' ? `<span class="pill danger">Возврат</span><div class="small-muted">${esc(o.refundReason ?? '')}</div>`
         : o.status === 'cancelled' ? `<span class="pill danger">Отменён</span><div class="small-muted">${esc(o.cancelReason ?? '')}</div>` : esc(STATUS[o.status])}</td>
-      <td>${o.paymentStatus === 'paid' && o.source !== 'yandex' ? `
+      <td>${o.source === 'yandex' && o.extStatus === 'NEW' && o.status !== 'cancelled' ? `<button class="btn small primary" data-accept="${o.id}">Принять</button>` : ''}
+        ${o.paymentStatus === 'paid' && o.source !== 'yandex' ? `
         ${o.fiscal?.ok ? '' : `<button class="btn small" data-retry="${o.id}">Чек</button>`}
         <button class="btn small danger" data-refund="${o.id}">Возврат</button>` : ''}</td>
     </tr>`).join('')}</tbody></table>` : '<div class="empty">Заказов пока нет</div>'}
     <div class="actions"><button class="btn primary" data-close>Закрыть</button></div>`, { wide: true });
+  $$('[data-accept]', m.el).forEach((b) => b.addEventListener('click', async () => {
+    try { await api('POST', `/orders/${b.dataset.accept}/accept-external`); toast('Заказ принят — Яндекс уведомлён', 'ok'); m.close(); showOrders(); } catch (e) { toast(e.message, 'error'); }
+  }));
   $$('[data-retry]', m.el).forEach((b) => b.addEventListener('click', async () => {
     try {
       const r = await api('POST', `/orders/${b.dataset.retry}/fiscal-retry`);
@@ -924,6 +1028,20 @@ async function showOrders() {
       loadShift();
     } catch (e) { toast(e.message, 'error'); }
   }));
+}
+
+// Yandex buyurtmasi qo'lda qabul qilinadigan rejimda
+const askedAccept = new Set();
+function askAcceptYandex(o) {
+  if (askedAccept.has(o.id)) return;
+  askedAccept.add(o.id);
+  const m = modal(`<h2>Новый заказ Яндекс Еды №${o.number}</h2>
+    <div>${o.items.map((i) => `${esc(i.name)} × ${i.qty}`).join('<br>')}</div>
+    <div class="bigsum num" style="margin-top:8px">${money(o.total)}</div>
+    <div class="actions"><button class="btn" data-close>Позже</button><button class="btn primary big" id="acc">Принять заказ</button></div>`);
+  $('#acc', m.el).addEventListener('click', async () => {
+    try { await api('POST', `/orders/${o.id}/accept-external`); toast('Заказ принят', 'ok'); m.close(); } catch (e) { toast(e.message, 'error'); }
+  });
 }
 
 // ---------- Stop-list ----------
@@ -994,12 +1112,14 @@ function setupScanner() {
     if (nowT - last > 60) buf = '';
     last = nowT;
     if (e.key === 'Enter') {
+      if (looksLikeMark(buf)) { e.preventDefault(); addByMark(buf); $('#search').value = ''; state.search = ''; renderGrid(); buf = ''; return; }
       if (buf.length >= 4) {
         const p = state.menu.products.find((x) => x.barcode === buf);
         if (p) { e.preventDefault(); addProduct(p); $('#search').value = ''; state.search = ''; renderGrid(); }
       }
       buf = '';
     } else if (e.key.length === 1) buf += e.key;
+    else if (e.key === 'Unidentified' || e.key === 'F8') buf += '\x1d'; // GS ajratgich
   });
 }
 
@@ -1063,6 +1183,7 @@ async function init() {
   $('#openShiftBig').addEventListener('click', openShiftDialog);
   $('#openOrdersBtn').addEventListener('click', showOpenOrders);
   $('#custBtn').addEventListener('click', () => customerDialog());
+  $('#rcptBtn').addEventListener('click', receiptDialog);
   $('#discBtn').addEventListener('click', discountDialog);
   $('#tableBtn').addEventListener('click', openTables);
   $('#delivBtn').addEventListener('click', deliveryForm);
@@ -1076,6 +1197,7 @@ async function init() {
   $('#search').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const v = e.target.value.trim();
+    if (looksLikeMark(v)) { addByMark(v); e.target.value = ''; state.search = ''; renderGrid(); return; }
     const p = state.menu.products.find((x) => x.barcode === v) ?? state.menu.products.filter((x) => x.name.toLowerCase().includes(v.toLowerCase()))[0];
     if (p && v) { addProduct(p); e.target.value = ''; state.search = ''; renderGrid(); }
   });
@@ -1087,6 +1209,7 @@ async function init() {
       if (o.status === 'new' && o.source !== 'pos' && Date.now() - new Date(o.createdAt.replace(' ', 'T')).getTime() < 15000) {
         beep();
         toast(`Новый заказ ${SOURCE[o.source]} №${o.number} · ${money(o.total)}`, o.source === 'yandex' ? 'yandex' : 'ok');
+        if (o.source === 'yandex' && o.extStatus === 'NEW') askAcceptYandex(o);
       }
       if (state.openOrder?.id === o.id && !state.busy) {
         if (o.paymentStatus !== 'unpaid' || o.status === 'cancelled') resetOrder();

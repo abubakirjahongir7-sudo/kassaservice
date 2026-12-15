@@ -22,6 +22,10 @@ export const DEFAULT_SETTINGS = {
   company_inn: '',                // tashkilot INN (chekda kassa ro'yxatidan olinadi, bu — tekshirish uchun)
   receipt_send: '1',              // 1 = mijoz telefoni/emaili bo'lsa elektron chek yuborish (OFD orqali)
   marking_check: '1',             // 1 = Честный знак kodini ATOL orqali tekshirish (ФФД 1.2)
+  marking_lm: '0',                // 1 = разрешительный режим: har bir kodni ЛМ ЧЗ orqali sotishdan oldin tekshirish
+  lm_url: 'http://localhost:5995',// ЛМ ЧЗ manzili
+  lm_login: 'admin',
+  lm_password: '',                // ЛМ ЧЗ paroli (maxfiy)
   prebill_printer: 'fiscal',      // none | fiscal (kassa printeri) | kitchen (oshxona printeri) — пречек
   print_slip: '1',                // 1 = karta to'lovi slipini kassa printerida chiqarish
   terminal_driver: 'mock',        // mock | manual | sber_upos
@@ -62,6 +66,7 @@ const ALLOWED = {
   sbp_driver: ['mock', 'tbank'],
   receipt_send: ['0', '1'],
   marking_check: ['0', '1'],
+  marking_lm: ['0', '1'],
   prebill_printer: ['none', 'fiscal', 'kitchen'],
   print_slip: ['0', '1'],
   yandex_auto_accept: ['0', '1'],
@@ -76,7 +81,7 @@ const ALLOWED = {
 };
 
 // Tashqariga (brauzerga) ko'rsatilmaydigan maxfiy sozlamalar.
-const SECRET = new Set(['telegram_token', 'tbank_password', 'yandex_client_secret']);
+const SECRET = new Set(['telegram_token', 'tbank_password', 'yandex_client_secret', 'lm_password']);
 
 export function loadSettings(db) {
   const rows = db.prepare('SELECT key, value FROM settings').all();
@@ -127,6 +132,7 @@ export function saveSettings(db, patch) {
     if (key === 'telegram_report_time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw badRequest('Время — в формате ЧЧ:ММ');
     if (key === 'public_url' && value && !/^https:\/\/[\w.-]+(:\d+)?$/.test(value)) throw badRequest('Адрес: https://домен (без / в конце)');
     if (key === 'company_inn' && value && !/^(\d{10}|\d{12})$/.test(value)) throw badRequest('ИНН — 10 или 12 цифр');
+    if (key === 'lm_url' && !/^https?:\/\/[^\s]+$/.test(value)) throw badRequest('Неверный адрес ЛМ ЧЗ');
     if (key === 'tbank_url' && !/^https:\/\/[^\s]+$/.test(value)) throw badRequest('Неверный адрес T-Bank API');
     if (key === 'terminal_timeout' && !(/^\d{2,3}$/.test(value) && Number(value) >= 30 && Number(value) <= 600)) throw badRequest('Таймаут терминала: 30–600 секунд');
     if (key === 'terminal_path' && (!value || value.length > 200 || /[<>|"*?]/.test(value))) throw badRequest('Неверная папка терминала');

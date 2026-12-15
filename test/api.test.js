@@ -257,3 +257,44 @@ test('oxirgi adminni o\'chirib bo\'lmaydi, PIN takrorlanmaydi', async () => {
   assert.equal((await call('PATCH', `/api/users/${adm.id}`, { token: admin, body: { active: false } })).status, 409);
   assert.equal((await call('POST', '/api/users', { token: admin, body: { name: 'Ещё', role: 'cashier', pin: '1111' } })).status, 409);
 });
+
+test('Честный знак, elektron chek, пречек, chek korreksiyasi', async () => {
+  await call('POST', '/api/shifts/open', { token: cashier, body: { cashStart: 0 } });
+  const water = (await call('POST', '/api/products', { token: admin, body: { name: 'Вода 0,5', price: 6000, barcode: '4600439931256', marked: true, measure: 500, measureUnit: 'мл' } })).data;
+  assert.equal(water.marked, true);
+  assert.equal(water.measure, 500);
+  const mark = '0104600439931256215ABCDEFGHIJKL93abcd';
+  const sell = (items, extra = {}) => call('POST', '/api/orders', { token: cashier, body: { items, payment: { method: 'cash' }, ...extra } });
+
+  assert.equal((await sell([{ productId: water.id, qty: 1 }])).status, 400); // kodsiz sotilmaydi
+  assert.equal((await sell([{ productId: water.id, qty: 2, marks: [mark, mark] }])).status, 400); // bir kod ikki marta
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: ['0104600000000000215ABCDEFGHIJKL93abcd'] }])).status, 400); // boshqa tovar kodi
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: [mark] }], { receiptContact: 'abc' })).status, 400);
+  const ok = await sell([{ productId: water.id, qty: 1, marks: [mark] }], { receiptContact: '8 (900) 123-45-67' });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.data.order.receiptContact, '+79001234567');
+  assert.equal(ok.data.order.items[0].marks.length, 1);
+  assert.equal((await sell([{ productId: water.id, qty: 1, marks: [mark] }])).status, 400); // allaqachon sotilgan
+
+  // Пречек ochiq buyurtmaga
+  const open = await call('POST', '/api/orders', { token: cashier, body: { items: [{ productId: shaverma.id, qty: 2 }], payLater: true } });
+  const pre = await call('POST', `/api/orders/${open.data.order.id}/prebill`, { token: cashier });
+  assert.equal(pre.status, 200);
+  assert.ok(pre.data.lines.some((l) => /700/.test(l)));
+  await call('POST', `/api/orders/${open.data.order.id}/cancel`, { token: admin, body: { reason: 'тест' } });
+
+  // Chek korreksiyasi
+  assert.equal((await call('POST', '/api/fiscal/correction', { token: cashier, body: {} })).status, 403);
+  assert.equal((await call('POST', '/api/fiscal/correction', { token: admin, body: { amount: 0 } })).status, 400);
+  const corr = await call('POST', '/api/fiscal/correction', { token: admin, body: { amount: 150000, baseDate: today(), method: 'cash' } });
+  assert.equal(corr.status, 200);
+  const docs = await call('GET', '/api/fiscal/docs', { token: admin });
+  assert.equal(docs.data[0].kind, 'sellCorrection');
+  assert.equal(docs.data[0].data.total, 150000);
+
+  // Uskunalar tekshiruvi
+  const chk = await call('GET', '/api/devices/check', { token: admin });
+  assert.equal(chk.status, 200);
+  assert.equal(chk.data.adminPinDefault, true);
+  assert.equal((await call('POST', '/api/auth/login', { body: { pin: '1234' } })).data.mustChangePin, true);
+});

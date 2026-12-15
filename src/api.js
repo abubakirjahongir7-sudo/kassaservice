@@ -21,6 +21,8 @@ import { createSbp } from './adapters/sbp/index.js';
 import { createYandexEda } from './services/yandex-eda.js';
 import { randomBytes } from './services/random.js';
 import { createKitchenPrinter } from './adapters/printer/index.js';
+import { createLmChz } from './adapters/marking/lm-chz.js';
+import { normalizeMark } from '../public/js/marking.js';
 import { createTelegram, dailyReportText } from './adapters/telegram/index.js';
 
 // Javob holat kodi 200 dan farq qilsa: return reply(201, body). Matn (CSV) uchun: raw(text, type, filename)
@@ -61,6 +63,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
       sbp: createSbp(settings, { ...sbpOptions, fetchImpl }),
       kitchenPrinter: createKitchenPrinter(settings, { log }),
       telegram: createTelegram(settings, { fetchImpl }),
+      lm: createLmChz({ url: settings.lm_url, login: settings.lm_login, password: settings.lm_password, fetchImpl }),
     };
   }
   buildAdapters();
@@ -419,7 +422,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     return {
       company_name: pub.company_name, delivery_fee: pub.delivery_fee, bonus_percent: pub.bonus_percent,
       bonus_max_percent: pub.bonus_max_percent, site_orders: pub.site_orders,
-      receipt_send: pub.receipt_send, prebill_printer: pub.prebill_printer,
+      receipt_send: pub.receipt_send, prebill_printer: pub.prebill_printer, marking_lm: pub.marking_lm,
     };
   });
   route('PATCH', '/settings', 'admin', (req) => {
@@ -440,6 +443,19 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
       });
     } catch (e) { return { ok: false, error: e.message }; }
   });
+  // Честный знак, разрешительный режим: kassa har bir skanerlangan kodni shu yerdan tekshiradi
+  route('POST', '/marking/check', 'cashier', async (req) => {
+    const code = normalizeMark(body(req).code);
+    if (!code) throw new AppError(400, 'Это не код маркировки');
+    if (settings.marking_lm !== '1') return { ok: true, skipped: true, code };
+    const r = await adapters.lm.check(code).catch((e) => ({ ok: false, error: e.message }));
+    if (!r.ok) throw new AppError(409, r.error);
+    db.prepare('INSERT INTO mark_permits (code, req_id, req_ts, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET req_id = excluded.req_id, req_ts = excluded.req_ts, created_at = excluded.created_at')
+      .run(code, r.reqId, String(r.reqTimestamp ?? ''), now());
+    db.prepare("DELETE FROM mark_permits WHERE created_at < datetime('now', 'localtime', '-3 days')").run();
+    return { ok: true, code };
+  });
+  route('GET', '/devices/marking', 'admin', async () => (settings.marking_lm === '1' ? adapters.lm.status() : { ok: true, off: true }));
   // Bank terminali: kunni yopish (сверка итогов) qo'lda
   route('POST', '/devices/terminal/close-day', 'admin', async () => {
     if (!adapters.terminal.closeDay) return { ok: false, error: 'Для этого терминала сверка делается на самом терминале' };
@@ -461,6 +477,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     out.sbp = { driver: adapters.sbp.name, ok: settings.sbp_driver !== 'tbank' || Boolean(settings.tbank_terminal_key && settings.tbank_password) };
     out.kitchenPrinter = { driver: adapters.kitchenPrinter?.name ?? 'none', ok: true };
     out.telegram = { ok: adapters.telegram.configured };
+    out.marking = settings.marking_lm === '1' ? await adapters.lm.status() : { ok: true, off: true };
     out.yandex = {
       ok: Boolean(settings.yandex_client_id),
       lastRequest: db.prepare("SELECT created_at, path, status FROM integration_log WHERE channel = 'yandex' ORDER BY id DESC LIMIT 1").get() ?? null,

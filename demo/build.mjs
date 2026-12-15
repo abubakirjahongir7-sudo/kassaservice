@@ -51,7 +51,7 @@ const backend = await bundle({
   alias: { 'node:crypto': join(ROOT, 'demo/node-crypto-shim.js') },
   define: { 'process.env.NODE_ENV': '"production"' },
   // sql.js ichidagi Node.js qismi brauzerda ishlamaydi va kerak ham emas
-  external: ['node:fs', 'node:path', 'node:crypto', 'node:url', 'node:net', 'fs', 'path'],
+  external: ['node:fs', 'node:fs/promises', 'node:path', 'node:crypto', 'node:url', 'node:net', 'node:child_process', 'fs', 'path'],
 });
 
 const pages = {

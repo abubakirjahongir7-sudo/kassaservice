@@ -323,6 +323,14 @@ CREATE TABLE IF NOT EXISTS fiscal_docs (
   created_at TEXT NOT NULL
 );
 
+-- Честный знак: ЛМ ЧЗ tekshiruvi natijasi (разрешительный режим) — chekka teg 1265 bo'lib yoziladi
+CREATE TABLE IF NOT EXISTS mark_permits (
+  code       TEXT PRIMARY KEY,
+  req_id     TEXT NOT NULL,
+  req_ts     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 -- Integratsiya jurnali (Yandex so'rovlari va javoblari), oxirgi 500 tasi saqlanadi
 CREATE TABLE IF NOT EXISTS integration_log (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

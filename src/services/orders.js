@@ -1,6 +1,7 @@
 // Buyurtmalar: kassada sotish, ochiq (stol) buyurtmalar, aralash to'lov, chegirma va bonuslar,
 // Yandex va sayt buyurtmalari, oshxona holatlari, yetkazib berish, bekor qilish va qaytarish.
 import { AppError, badRequest, conflict, notFound } from '../errors.js';
+import { normalizeMark, markGtin, gtinMatches } from '../../public/js/marking.js';
 import { now, tx } from '../sql.js';
 import { kopecks, optionalText, positiveInt } from '../money.js';
 import { discountAmount } from './discounts.js';
@@ -14,13 +15,8 @@ const DELIVERY_STATUSES = ['waiting', 'on_way', 'delivered'];
 const fiscalPaymentType = (method) => (method === 'cash' ? 'cash' : 'electronically');
 const paymentError = (message) => new AppError(402, message);
 
-// Честный знак kodi (DataMatrix): 01 + GTIN(14) + 21 + seriya ... Skaner prefiksi (]d2) olib tashlanadi.
-export function normalizeMark(raw) {
-  const code = String(raw ?? '').replace(/[\r\n]/g, '').replace(/^\](d2|C1|Q3)/, '').trim();
-  if (!/^01\d{14}21[\x1d\x20-\x7e]{6,}$/.test(code) || code.length > 200) return null;
-  return code;
-}
-export const markGtin = (code) => code.slice(2, 16);
+// Честный знак kodi (DataMatrix): qoidalar kassa ekrani bilan umumiy (public/js/marking.js)
+export { normalizeMark, markGtin };
 
 // Elektron chek uchun: telefon (+7XXXXXXXXXX) yoki email
 function receiptContact(v) {
@@ -129,7 +125,16 @@ export function createOrders(ctx, { customers, discounts, stock }) {
 
   // Savatdagi narsalarni bazadagi haqiqiy narxlar bo'yicha hisoblash (brauzer narxiga ishonilmaydi).
   // Bir xil taom + bir xil modifikatorlar + bir xil izoh — bitta qatorga birlashadi.
-  function buildLines(items) {
+  // Разрешительный режим: kod yaqinda (1 soat ichida) ЛМ ЧЗ'da tekshirilgan bo'lishi kerak
+  function requirePermit(code, name) {
+    if (settings().marking_lm !== '1') return;
+    const p = db.prepare('SELECT created_at FROM mark_permits WHERE code = ?').get(code);
+    if (!p || Date.now() - Date.parse(p.created_at.replace(' ', 'T')) > 3600000) {
+      throw badRequest(`«${name}»: код не проверен в Честном знаке — отсканируйте его заново`);
+    }
+  }
+
+  function buildLines(items, { permit = false } = {}) {
     if (!Array.isArray(items) || items.length === 0) throw badRequest('Корзина пуста');
     const merged = new Map();
     const seenMarks = new Set();
@@ -169,12 +174,13 @@ export function createOrders(ctx, { customers, discounts, stock }) {
         const list = Array.isArray(it.marks) ? it.marks.map(normalizeMark) : [];
         if (list.length !== qty || list.some((c) => !c)) throw badRequest(`«${p.name}»: отсканируйте код маркировки на каждой единице`);
         for (const c of list) {
-          if (p.barcode && /^\d{8,14}$/.test(p.barcode) && !markGtin(c).endsWith(p.barcode.padStart(13, '0').slice(-13))) {
+          if (!gtinMatches(p.barcode, c)) {
             throw badRequest(`Код маркировки не от товара «${p.name}»`);
           }
           if (seenMarks.has(c)) throw badRequest('Этот код маркировки уже в чеке');
           seenMarks.add(c);
           if (markSold(c)) throw badRequest('Этот код маркировки уже продан');
+          if (permit) requirePermit(c, p.name);
         }
         marks = list;
       }
@@ -357,6 +363,16 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     }
   }
 
+  function permitsFor(items) {
+    const out = {};
+    const q = db.prepare('SELECT req_id, req_ts FROM mark_permits WHERE code = ?');
+    for (const c of items.flatMap((i) => i.marks ?? [])) {
+      const r = q.get(c);
+      if (r) out[c] = { reqId: r.req_id, reqTimestamp: r.req_ts };
+    }
+    return out;
+  }
+
   async function printReceipt(orderId, type, user) {
     const o = row(orderId);
     const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(orderId).map((i) => ({
@@ -376,6 +392,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
         cashier: user?.name, inn: user?.id ? db.prepare('SELECT inn FROM users WHERE id = ?').get(user.id)?.inn : null,
         clientContact: settings().receipt_send === '1' ? o.receipt_contact : null,
         markingCheck: settings().marking_check === '1',
+        permits: type === 'sell' ? permitsFor(items) : null,
       });
     } catch (err) {
       result = { ok: false, error: err.message };
@@ -503,7 +520,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     // Kassada sotish. payLater = true — to'lovsiz oshxonaga yuboriladi (stol / keyin to'lash).
     async createPos(body, user, { canDiscount = true } = {}) {
       const shift = requireShift();
-      const lines = buildLines(body.items);
+      const lines = buildLines(body.items, { permit: true });
       const f = orderFields(body, user, shift);
       f.subtotal = lines.reduce((a, l) => a + l.sum, 0);
       if (f.subtotal <= 0 && !body.payLater) throw badRequest('Сумма заказа должна быть больше нуля');
@@ -551,7 +568,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     // Ochiq buyurtmaga taom qo'shish (darhol oshxonaga ketadi)
     async addItems(id, items) {
       unpaid(id);
-      const lines = buildLines(items);
+      const lines = buildLines(items, { permit: true });
       const ids = tx(db, () => {
         const added = insertItems(id, lines, now());
         recalc(id);

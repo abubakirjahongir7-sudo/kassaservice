@@ -1,8 +1,9 @@
 // Admin panel: bugungi holat, buyurtmalar, menyu, hisobotlar, xarajatlar, smenalar, xodimlar, sozlamalar.
 import {
-  api, requireLogin, logout, money, toKopecks, rubles, esc, $, $$, toast, modal, confirmBox, promptText, download,
+  api, session, requireLogin, logout, money, toKopecks, rubles, esc, $, $$, toast, modal, confirmBox, promptText, download,
   METHOD, STATUS, ORDER_TYPE, SOURCE, ROLE, time, dateTime, todayStr,
 } from '/js/common.js';
+import { pageYandex, pageDevices, pageFiscal } from '/js/admin-tech.js';
 import { pageTables, pageModifiers, pageDiscounts, pageCustomers, pageStock, recipeEditor } from '/js/admin-cafe.js';
 
 const main = $('#main');
@@ -216,6 +217,17 @@ async function pageMenu() {
           <label class="field" style="width:130px">Готовится, мин<input class="input" id="cm" type="number" min="0" value="${p?.cookMinutes ?? 10}"></label>
           <label class="field" style="flex:1">Штрихкод<input class="input" id="bc" value="${esc(p?.barcode ?? '')}"></label>
         </div>
+        <div class="row">
+          <label class="field" style="flex:1">Выход (вес / объём порции)<input class="input" id="ms" type="number" min="0" value="${p?.measure || ''}" placeholder="нужно для Яндекса"></label>
+          <label class="field" style="width:110px">Ед.<select class="input" id="mu"><option value="г" ${(p?.measureUnit ?? 'г') === 'г' ? 'selected' : ''}>г</option><option value="мл" ${p?.measureUnit === 'мл' ? 'selected' : ''}>мл</option></select></label>
+        </div>
+        <label class="field">Описание (состав — видно в Яндекс Еде)<textarea class="input" id="ds" rows="2" maxlength="500">${esc(p?.description ?? '')}</textarea></label>
+        <div class="row" style="align-items:center">
+          <div style="width:72px;height:72px;border-radius:8px;background:#f0f2f5 center/cover no-repeat;${p?.image ? `background-image:url('${p.image}')` : ''}"></div>
+          <label class="field" style="flex:1">Фото блюда (JPG/PNG)<input class="input" id="img" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          ${p?.image ? '<label><input type="checkbox" id="imgDel"> убрать фото</label>' : ''}
+        </div>
+        <label><input type="checkbox" id="mk" ${p?.marked ? 'checked' : ''}> Маркированный товар («Честный знак»: вода, соки, пиво, молочка) — кассир сканирует код с каждой единицы</label>
         <div><div class="muted" style="font-size:13px;margin-bottom:4px">Модификаторы (соусы, размер, добавки)</div>
           ${modifierGroups.map((g) => `<label style="margin-right:12px"><input type="checkbox" data-mg="${g.id}" ${p?.modifierGroupIds.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">Групп нет — раздел «Модификаторы»</span>'}</div>
         ${p ? `<label><input type="checkbox" id="a" ${p.active ? 'checked' : ''}> В продаже (видно на кассе)</label>
@@ -231,10 +243,16 @@ async function pageMenu() {
         categoryId: $('#c', m.el).value ? Number($('#c', m.el).value) : null,
         station: $('#st', m.el).value, cookMinutes: Number($('#cm', m.el).value) || 0, barcode: $('#bc', m.el).value || null,
         modifierGroupIds: $$('[data-mg]', m.el).filter((c) => c.checked).map((c) => Number(c.dataset.mg)),
+        measure: Number($('#ms', m.el).value) || 0, measureUnit: $('#mu', m.el).value, description: $('#ds', m.el).value,
+        marked: $('#mk', m.el).checked,
       };
+      if (body.marked && !body.barcode) return toast('Для маркированного товара укажите штрихкод (GTIN) с упаковки', 'error');
       if (p) { body.active = $('#a', m.el).checked; body.stop = $('#sp', m.el).checked; }
       try {
-        await (p ? api('PATCH', `/products/${p.id}`, body) : api('POST', '/products', body));
+        const saved = await (p ? api('PATCH', `/products/${p.id}`, body) : api('POST', '/products', body));
+        const file = $('#img', m.el).files[0];
+        if (file) await api('PUT', `/products/${saved.id}/image`, { dataUrl: await shrinkImage(file) });
+        else if ($('#imgDel', m.el)?.checked) await api('PUT', `/products/${saved.id}/image`, { dataUrl: null });
         m.close(); pageMenu();
       } catch (e) { toast(e.message, 'error'); }
     });
@@ -252,6 +270,23 @@ async function pageMenu() {
     const p = products.find((x) => x.id === Number(b.dataset.rec));
     recipeEditor('product', p.id, p.name, { price: p.price, onSaved: pageMenu });
   }));
+}
+
+// Rasmni 1000px gacha kichraytirib JPEG qilish (Yandex va tez yuklanish uchun)
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error('Не удалось открыть картинку'));
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 // ===================== Hisobotlar =====================
@@ -445,11 +480,12 @@ async function pageUsers() {
         <label class="field">Роль<select class="input" id="r">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}" ${(u?.role ?? 'cashier') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="field">${u ? 'Новый PIN (оставьте пустым, чтобы не менять)' : 'PIN (4–8 цифр)'}<input class="input" id="p" inputmode="numeric" maxlength="8"></label>
         <label class="field">Ставка в час, ₽ (для расчёта зарплаты)<input class="input" id="hr" inputmode="decimal" value="${u?.hourlyRate ? rubles(u.hourlyRate) : ''}"></label>
+        <label class="field">ИНН кассира (12 цифр, печатается в чеке)<input class="input" id="inn" inputmode="numeric" maxlength="12" value="${esc(u?.inn ?? '')}"></label>
         ${u ? `<label><input type="checkbox" id="a" ${u.active ? 'checked' : ''}> Активен</label>` : ''}
       </div>
       <div class="actions"><button class="btn" data-close>Отмена</button><button class="btn primary" id="save">Сохранить</button></div>`);
     $('#save', m.el).addEventListener('click', async () => {
-      const body = { name: $('#n', m.el).value, role: $('#r', m.el).value, hourlyRate: toKopecks($('#hr', m.el).value || 0) || 0 };
+      const body = { name: $('#n', m.el).value, role: $('#r', m.el).value, hourlyRate: toKopecks($('#hr', m.el).value || 0) || 0, inn: $('#inn', m.el).value.trim() || null };
       const pin = $('#p', m.el).value.trim();
       if (pin || !u) body.pin = pin;
       if (u) body.active = $('#a', m.el).checked;
@@ -482,18 +518,49 @@ async function pageSettings() {
       </div>
       <div><button class="btn" id="check">Проверить связь с регистратором</button> <span id="checkRes" class="muted"></span></div>
 
-      <h3>Оплата картой</h3>
-      <label class="field">Терминал<select class="input" id="terminal_driver">${opt('terminal_driver', { mock: 'Тестовый терминал', manual: 'Отдельный терминал (кассир подтверждает оплату)' })}</select></label>
+      <div class="row">
+        <label class="field" style="flex:1">ИНН организации / ИП (для проверки)<input class="input" id="company_inn" value="${esc(s.company_inn)}" inputmode="numeric" maxlength="12"></label>
+        <label class="field" style="flex:1">Электронный чек гостю (SMS/e-mail через ОФД)<select class="input" id="receipt_send">${opt('receipt_send', { 1: 'Да, если гость указал', 0: 'Нет' })}</select></label>
+      </div>
+      <div class="row">
+        <label class="field" style="flex:1">Проверка «Честного знака»<select class="input" id="marking_check">${opt('marking_check', { 1: 'Проверять код через кассу', 0: 'Не проверять' })}</select></label>
+        <label class="field" style="flex:1">Пречек (счёт гостю) печатать на<select class="input" id="prebill_printer">${opt('prebill_printer', { fiscal: 'Кассовом принтере', kitchen: 'Принтере кухни', none: 'Не печатать' })}</select></label>
+      </div>
+      <div class="muted">Кассир и его ИНН печатаются в чеке — ИНН указывается в разделе «Сотрудники».</div>
+      <label class="field">Разрешительный режим (вода, пиво, молочка)<select class="input" id="marking_lm">${opt('marking_lm', { 0: 'Выключен', 1: 'Проверять каждый код через локальный модуль ЧЗ' })}</select></label>
+      <div class="row">
+        <label class="field" style="flex:2">Адрес ЛМ ЧЗ<input class="input" id="lm_url" value="${esc(s.lm_url)}"></label>
+        <label class="field" style="flex:1">Логин<input class="input" id="lm_login" value="${esc(s.lm_login)}" autocomplete="off"></label>
+        <label class="field" style="flex:1">Пароль<input class="input" id="lm_password" type="password" value="${esc(s.lm_password)}" autocomplete="new-password"></label>
+      </div>
+
+      <h3>Оплата картой (банковский терминал)</h3>
+      <label class="field">Терминал<select class="input" id="terminal_driver">${opt('terminal_driver', { mock: 'Тестовый терминал', manual: 'Отдельный терминал (кассир подтверждает оплату)', sber_upos: 'Сбербанк (пинпад через UPOS / sb_pilot)' })}</select></label>
+      <div class="row">
+        <label class="field" style="flex:2">Папка UPOS (где sb_pilot.exe)<input class="input" id="terminal_path" value="${esc(s.terminal_path)}"></label>
+        <label class="field" style="flex:1">Ждать ответ, сек<input class="input" id="terminal_timeout" type="number" min="30" max="600" value="${esc(s.terminal_timeout)}"></label>
+        <label class="field" style="flex:1">Печатать слип<select class="input" id="print_slip">${opt('print_slip', { 1: 'Да', 0: 'Нет' })}</select></label>
+      </div>
+      <div class="muted">Сверка итогов по терминалу делается автоматически при закрытии смены.</div>
+      <div><button class="btn" id="closeDay">Сверка итогов сейчас</button></div>
 
       <h3>Оплата по QR (СБП)</h3>
-      <label class="field">Провайдер<select class="input" id="sbp_driver">${opt('sbp_driver', { mock: 'Тестовый СБП' })}</select></label>
-      <div class="muted">Банк подключается после заключения договора с банком.</div>
+      <label class="field">Провайдер<select class="input" id="sbp_driver">${opt('sbp_driver', { mock: 'Тестовый СБП', tbank: 'Т-Банк (эквайринг, QR СБП)' })}</select></label>
+      <div class="row">
+        <label class="field" style="flex:1">TerminalKey<input class="input" id="tbank_terminal_key" value="${esc(s.tbank_terminal_key)}" autocomplete="off"></label>
+        <label class="field" style="flex:1">Пароль терминала<input class="input" id="tbank_password" type="password" value="${esc(s.tbank_password)}" autocomplete="new-password"></label>
+      </div>
+      <label class="field">Адрес API<input class="input" id="tbank_url" value="${esc(s.tbank_url)}"></label>
+      <div class="muted">Ключи выдаёт банк в личном кабинете Т-Бизнес → Интернет-эквайринг → Магазины → Терминалы. Для проверки сначала можно взять ключи тестового терминала (адрес <code>https://rest-api-test.tinkoff.ru/v2</code>).</div>
+      <div><button class="btn" id="testSbp">Проверить СБП (сохраните настройки)</button> <span id="sbpRes" class="muted"></span></div>
 
-      <h3>Яндекс</h3>
-      <label class="field">Секретный ключ для входящих заказов<input class="input" id="yandex_token" value="${esc(s.yandex_token)}" autocomplete="off"></label>
-      <div class="muted">Адрес для заказов: <code>${esc(location.origin)}/api/integrations/yandex/orders</code></div>
+      <h3>Яндекс Еда</h3>
       <label class="field">Печатать чек на заказы Яндекса<select class="input" id="yandex_fiscalize">${opt('yandex_fiscalize', { 0: 'Нет (чек выдаёт Яндекс)', 1: 'Да' })}</select></label>
-      <div><button class="btn" id="testYandex">Создать тестовый заказ Яндекса</button></div>
+      <div class="muted">Ключи подключения, журнал и тестовый заказ — в разделе <a href="#yandex" id="toYandex">«Яндекс Еда»</a>.</div>
+
+      <h3>Адрес в интернете</h3>
+      <label class="field">Публичный адрес (https://…)<input class="input" id="public_url" value="${esc(s.public_url)}" placeholder="https://kafe-example.ru"></label>
+      <div class="muted">Нужен для Яндекс Еды (они присылают заказы на этот адрес) и фото блюд. Настраивается через Cloudflare Tunnel — см. инструкцию.</div>
 
       <h3>Гости: бонусы</h3>
       <div class="row">
@@ -519,7 +586,7 @@ async function pageSettings() {
       <div><button class="btn" id="testPrinter">Тестовая печать</button></div>
 
       <h3>Отчёт владельцу в Telegram</h3>
-      <label class="field">Токен бота (от @BotFather)<input class="input" id="telegram_token" value="${esc(s.telegram_token)}" autocomplete="off"></label>
+      <label class="field">Токен бота (от @BotFather)<input class="input" id="telegram_token" type="password" value="${esc(s.telegram_token)}" autocomplete="new-password"></label>
       <div class="row">
         <label class="field" style="flex:1">Chat ID владельца<input class="input" id="telegram_chat_id" value="${esc(s.telegram_chat_id)}"></label>
         <label class="field" style="flex:1">Каждый день в<input class="input" type="time" id="telegram_report_time" value="${esc(s.telegram_report_time)}"></label>
@@ -530,11 +597,14 @@ async function pageSettings() {
       <h3>Резервные копии</h3>
       <label class="field">Каждый день автоматически<select class="input" id="backup_enabled">${opt('backup_enabled', { 1: 'Да (хранятся 14 последних)', 0: 'Нет' })}</select></label>
       <div class="muted">${backups.supported === false ? 'В демо-режиме недоступно.' : `Папка: <code>${esc(backups.dir ?? '')}</code>. Копий: ${backups.files.length}${backups.files[0] ? `, последняя: ${esc(backups.files[0].name)}` : ''}. Периодически копируйте папку на флешку или в облако.`}</div>
+      <label class="field">Отправлять копию в Telegram (бот владельца)<select class="input" id="backup_telegram">${opt('backup_telegram', { 0: 'Нет', 1: 'Да, каждый день' })}</select></label>
       <div><button class="btn" id="backupNow">Сделать копию сейчас</button></div>
 
       <div class="actions"><button class="btn primary big" id="save">Сохранить</button></div>
     </div>`;
-  const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'terminal_driver', 'sbp_driver', 'yandex_token', 'yandex_fiscalize',
+  const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'company_inn', 'receipt_send', 'marking_check', 'prebill_printer', 'marking_lm', 'lm_url', 'lm_login', 'lm_password',
+    'terminal_driver', 'terminal_path', 'terminal_timeout', 'print_slip', 'sbp_driver', 'tbank_terminal_key', 'tbank_password', 'tbank_url',
+    'yandex_fiscalize', 'public_url', 'backup_telegram',
     'bonus_percent', 'bonus_max_percent', 'site_orders', 'kitchen_printer', 'kitchen_printer_host', 'bar_printer_host',
     'telegram_token', 'telegram_chat_id', 'telegram_report_time', 'telegram_report', 'backup_enabled'];
   $('#save').addEventListener('click', async () => {
@@ -563,11 +633,15 @@ async function pageSettings() {
   $('#backupNow').addEventListener('click', async () => {
     try { const r = await api('POST', '/backups'); toast(`Копия сохранена: ${r.file}`, 'ok'); pageSettings(); } catch (e) { toast(e.message, 'error'); }
   });
-  $('#testYandex').addEventListener('click', async () => {
-    try {
-      const o = await api('POST', '/integrations/yandex/test-order');
-      toast(`Тестовый заказ Яндекс №${o.number} отправлен на кухню`);
-    } catch (e) { toast(e.message, 'error'); }
+  $('#toYandex').addEventListener('click', (e) => { e.preventDefault(); go('yandex'); });
+  $('#closeDay').addEventListener('click', async () => {
+    const r = await api('POST', '/devices/terminal/close-day');
+    toast(r.ok ? 'Сверка итогов выполнена' : r.error, r.ok ? 'ok' : 'error');
+  });
+  $('#testSbp').addEventListener('click', async () => {
+    $('#sbpRes').textContent = 'Проверяем…';
+    const r = await api('POST', '/devices/sbp/test');
+    $('#sbpRes').textContent = r.ok ? `Работает (${r.driver})` : `Ошибка: ${r.error}`;
   });
 }
 
@@ -577,7 +651,32 @@ const PAGES = {
   expenses: pageExpenses, shifts: pageShifts, users: pageUsers, settings: pageSettings,
   modifiers: () => pageModifiers(main), tables: () => pageTables(main), discounts: () => pageDiscounts(main),
   customers: () => pageCustomers(main), stock: () => pageStock(main),
+  yandex: () => pageYandex(main), devices: () => pageDevices(main), fiscal: () => pageFiscal(main),
 };
+
+// Standart PIN (1234) bilan kirgan administrator yangi PIN qo'ymaguncha ishlay olmaydi
+function forcePinChange(me) {
+  const m = modal(`<h2>Смените PIN администратора</h2>
+    <div class="muted" style="margin-bottom:10px">Стандартный PIN 1234 знают все. Придумайте свой (4–8 цифр) — им вы будете входить в админ-панель и подтверждать возвраты.</div>
+    <div style="display:grid;gap:12px">
+      <label class="field">Новый PIN<input class="input" id="p1" type="password" inputmode="numeric" maxlength="8"></label>
+      <label class="field">Повторите PIN<input class="input" id="p2" type="password" inputmode="numeric" maxlength="8"></label>
+    </div>
+    <div class="actions"><button class="btn primary" id="ok">Сохранить</button></div>`, { onClose: () => { if (localStorage.getItem('kp_must_change_pin')) setTimeout(() => forcePinChange(me), 0); } });
+  $('#ok', m.el).addEventListener('click', async () => {
+    const pin = $('#p1', m.el).value.trim();
+    if (!/^\d{4,8}$/.test(pin)) return toast('PIN — от 4 до 8 цифр', 'error');
+    if (pin !== $('#p2', m.el).value.trim()) return toast('PIN не совпадает', 'error');
+    try {
+      await api('PATCH', `/users/${me.id}`, { pin });
+      localStorage.removeItem('kp_must_change_pin');
+      // PIN almashganda eski sessiyalar yopiladi — yangi PIN bilan qayta kiramiz
+      const r = await api('POST', '/auth/login', { pin });
+      session.save(r.token, r.user);
+      m.close(); toast('PIN изменён', 'ok');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+}
 
 async function go(page) {
   if (!PAGES[page]) page = 'overview';
@@ -592,3 +691,4 @@ $('#userName').textContent = user.name;
 $('#logoutBtn').addEventListener('click', logout);
 $$('#nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
 go(location.hash.slice(1));
+if (localStorage.getItem('kp_must_change_pin') && user.role === 'admin') forcePinChange(user);

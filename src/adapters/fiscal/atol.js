@@ -3,6 +3,7 @@
 // Topshiriqlar formati (sell, sellReturn, sellCorrection, nonFiscal, beginMarkingCodeValidation ...)
 // ATOL Driver v10 JSON hujjati bo'yicha. Haqiqiy qurilmada birinchi marta test rejimida tekshiring.
 import { randomUUID } from 'node:crypto';
+import { permitIndustryInfo } from '../marking/lm-chz.js';
 
 const rub = (kopecks) => Math.round(kopecks) / 100;
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
@@ -91,7 +92,7 @@ export function createAtolFiscal({
     return { ...params, ...(acc.itemInfoCheckResult ? { itemInfoCheckResult: acc.itemInfoCheckResult } : {}) };
   }
 
-  async function positions(items, type, markingCheck) {
+  async function positions(items, type, markingCheck, permits = null) {
     const out = [];
     const status = type === 'sellReturn' ? 'itemPieceReturn' : 'itemPieceSold';
     for (const it of items) {
@@ -113,7 +114,10 @@ export function createAtolFiscal({
             const imcParams = markingCheck
               ? await validateMark(code, status)
               : { imcType: 'auto', imc: b64(code), itemEstimatedStatus: status, imcModeProcessing: 0 };
-            out.push({ ...base, price: rub(part.unit), quantity: 1, amount: rub(part.unit), imcParams });
+            const pos = { ...base, price: rub(part.unit), quantity: 1, amount: rub(part.unit), imcParams };
+            const industry = permitIndustryInfo(permits?.[code]);
+            if (industry) pos.industryInfo = [industry];
+            out.push(pos);
           }
         }
         continue;
@@ -144,12 +148,12 @@ export function createAtolFiscal({
     cashIn: ({ amount, cashier, inn } = {}) => run({ type: 'cashIn', cashSum: rub(amount), operator: operator(cashier, inn) }),
     cashOut: ({ amount, cashier, inn } = {}) => run({ type: 'cashOut', cashSum: rub(amount), operator: operator(cashier, inn) }),
 
-    async receipt({ type, items, payments, total, cashier, inn, clientContact, markingCheck = true }) {
+    async receipt({ type, items, payments, total, cashier, inn, clientContact, markingCheck = true, permits = null }) {
       const task = {
         type, // 'sell' (sotuv) yoki 'sellReturn' (qaytarish)
         taxationType,
         operator: operator(cashier, inn),
-        items: await positions(items, type, markingCheck),
+        items: await positions(items, type, markingCheck, permits),
         payments: payments.map((p) => ({ type: p.type, sum: rub(p.sum) })),
         total: rub(total),
       };
