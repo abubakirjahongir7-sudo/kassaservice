@@ -18,9 +18,25 @@ export const DEFAULT_SETTINGS = {
   atol_url: 'http://127.0.0.1:16732',
   taxation_type: 'usnIncome',     // osn | usnIncome | usnIncomeOutcome | esn | patent
   payment_object: 'commodity',    // commodity (товар) | service (услуга)
-  terminal_driver: 'mock',        // mock | manual
-  sbp_driver: 'mock',             // mock (bank tanlangach qo'shiladi)
-  yandex_token: '',               // Yandex so'rovlarini tekshirish uchun maxfiy kalit
+  public_url: '',                 // internetdagi manzil (https://kafe.ru) — Yandex rasmlar va sayt uchun
+  company_inn: '',                // tashkilot INN (chekda kassa ro'yxatidan olinadi, bu — tekshirish uchun)
+  receipt_send: '1',              // 1 = mijoz telefoni/emaili bo'lsa elektron chek yuborish (OFD orqali)
+  marking_check: '1',             // 1 = Честный знак kodini ATOL orqali tekshirish (ФФД 1.2)
+  prebill_printer: 'fiscal',      // none | fiscal (kassa printeri) | kitchen (oshxona printeri) — пречек
+  print_slip: '1',                // 1 = karta to'lovi slipini kassa printerida chiqarish
+  terminal_driver: 'mock',        // mock | manual | sber_upos
+  terminal_path: 'C:\\sc552',     // Sber UPOS (sb_pilot.exe) papkasi
+  terminal_timeout: '120',        // terminal javobini kutish, soniya
+  sbp_driver: 'mock',             // mock | tbank
+  tbank_terminal_key: '',         // T-Bank internet-ekvayring: TerminalKey
+  tbank_password: '',             // T-Bank: Password (maxfiy)
+  tbank_url: 'https://securepay.tinkoff.ru/v2',
+  yandex_client_id: '',           // Yandex Eda: biz bergan client_id (Yandex shu bilan token oladi)
+  yandex_client_secret: '',       // Yandex Eda: biz bergan client_secret (maxfiy)
+  yandex_restaurant_id: '1',      // Yandex'ga beriladigan restoran ID
+  yandex_address: '',             // restoran manzili (Yandex /restaurants uchun)
+  yandex_auto_accept: '1',        // 1 = Yandex buyurtmasi avtomatik qabul qilinadi
+  yandex_schedule: '10:00-23:00', // ish vaqti (har kuni)
   yandex_fiscalize: '0',          // 1 = Yandex buyurtmalariga ham chek chiqarish
   bonus_percent: '5',             // har xariddan mijozga qaytadigan bonus, %
   bonus_max_percent: '30',        // buyurtmaning necha foizini bonus bilan to'lash mumkin
@@ -37,12 +53,19 @@ export const DEFAULT_SETTINGS = {
   telegram_report: '0',           // 1 = har kuni hisobot yuborish
   telegram_report_time: '23:00',
   backup_enabled: '1',            // har kuni avtomatik zaxira nusxa (faqat serverda)
+  backup_telegram: '0',           // 1 = zaxira nusxani har kuni Telegram'ga ham yuborish
 };
 
 const ALLOWED = {
   fiscal_driver: ['mock', 'atol'],
-  terminal_driver: ['mock', 'manual'],
-  sbp_driver: ['mock'],
+  terminal_driver: ['mock', 'manual', 'sber_upos'],
+  sbp_driver: ['mock', 'tbank'],
+  receipt_send: ['0', '1'],
+  marking_check: ['0', '1'],
+  prebill_printer: ['none', 'fiscal', 'kitchen'],
+  print_slip: ['0', '1'],
+  yandex_auto_accept: ['0', '1'],
+  backup_telegram: ['0', '1'],
   taxation_type: ['osn', 'usnIncome', 'usnIncomeOutcome', 'esn', 'patent'],
   payment_object: ['commodity', 'service'],
   yandex_fiscalize: ['0', '1'],
@@ -53,7 +76,7 @@ const ALLOWED = {
 };
 
 // Tashqariga (brauzerga) ko'rsatilmaydigan maxfiy sozlamalar.
-const SECRET = new Set(['yandex_token', 'telegram_token']);
+const SECRET = new Set(['telegram_token', 'tbank_password', 'yandex_client_secret']);
 
 export function loadSettings(db) {
   const rows = db.prepare('SELECT key, value FROM settings').all();
@@ -102,6 +125,13 @@ export function saveSettings(db, patch) {
       throw badRequest('Неверный адрес принтера');
     }
     if (key === 'telegram_report_time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw badRequest('Время — в формате ЧЧ:ММ');
+    if (key === 'public_url' && value && !/^https:\/\/[\w.-]+(:\d+)?$/.test(value)) throw badRequest('Адрес: https://домен (без / в конце)');
+    if (key === 'company_inn' && value && !/^(\d{10}|\d{12})$/.test(value)) throw badRequest('ИНН — 10 или 12 цифр');
+    if (key === 'tbank_url' && !/^https:\/\/[^\s]+$/.test(value)) throw badRequest('Неверный адрес T-Bank API');
+    if (key === 'terminal_timeout' && !(/^\d{2,3}$/.test(value) && Number(value) >= 30 && Number(value) <= 600)) throw badRequest('Таймаут терминала: 30–600 секунд');
+    if (key === 'terminal_path' && (!value || value.length > 200 || /[<>|"*?]/.test(value))) throw badRequest('Неверная папка терминала');
+    if (key === 'yandex_restaurant_id' && !/^[\w-]{1,64}$/.test(value)) throw badRequest('Неверный ID ресторана');
+    if (key === 'yandex_schedule' && !/^([01]\d|2[0-4]):[0-5]\d-([01]\d|2[0-4]):[0-5]\d$/.test(value)) throw badRequest('График: ЧЧ:ММ-ЧЧ:ММ');
     if (key === 'telegram_chat_id' && value && !/^-?\d{1,20}$/.test(value)) throw badRequest('Неверный chat id');
     upsert.run(key, value);
   }

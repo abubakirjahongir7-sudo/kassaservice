@@ -85,6 +85,8 @@ export function createShifts(ctx) {
     };
   }
 
+  const innOf = (user) => db.prepare('SELECT inn FROM users WHERE id = ?').get(user.id)?.inn ?? null;
+
   return {
     current,
     currentView: () => view(current()),
@@ -92,7 +94,7 @@ export function createShifts(ctx) {
     async open({ cashStart = 0 } = {}, user) {
       if (current()) throw conflict('Смена уже открыта');
       const start = kopecks(cashStart, 'наличные на начало смены');
-      const fiscal = await ctx.adapters().fiscal.openShift({ cashier: user.name });
+      const fiscal = await ctx.adapters().fiscal.openShift({ cashier: user.name, inn: innOf(user) });
       const shift = tx(db, () => {
         if (current()) throw conflict('Смена уже открыта');
         const number = (db.prepare('SELECT MAX(number) AS n FROM shifts').get().n ?? 0) + 1;
@@ -107,7 +109,7 @@ export function createShifts(ctx) {
     async xReport(user) {
       const shift = current();
       if (!shift) throw conflict('Смена не открыта');
-      const fiscal = await ctx.adapters().fiscal.xReport({ cashier: user.name });
+      const fiscal = await ctx.adapters().fiscal.xReport({ cashier: user.name, inn: innOf(user) });
       return { report: view(shift), fiscal };
     },
 
@@ -115,9 +117,18 @@ export function createShifts(ctx) {
       const shift = current();
       if (!shift) throw conflict('Смена не открыта');
       // Avval registratorda Z-hisobot. U muvaffaqiyatsiz bo'lsa — smena dasturda ham ochiq qoladi.
-      const fiscal = await ctx.adapters().fiscal.closeShift({ cashier: user.name });
+      const fiscal = await ctx.adapters().fiscal.closeShift({ cashier: user.name, inn: innOf(user) });
+      // Bank terminalida kunni yopish (сверка итогов). Xato bo'lsa smena baribir yopiladi, xato hisobotda ko'rinadi.
+      let terminal = null;
+      const t = ctx.adapters().terminal;
+      if (t.closeDay) {
+        try {
+          terminal = await t.closeDay();
+          if (terminal?.slip && ctx.settings().print_slip === '1') await ctx.adapters().fiscal.printText?.(terminal.slip.split(/\r?\n/)).catch(() => {});
+        } catch (e) { terminal = { ok: false, error: e.message }; }
+      }
       const closedAt = now();
-      const report = { ...shiftSummary(db, { ...shift, closed_at: closedAt }), closedBy: user.name, fiscal };
+      const report = { ...shiftSummary(db, { ...shift, closed_at: closedAt }), closedBy: user.name, fiscal, terminal };
       db.prepare('UPDATE shifts SET closed_at = ?, closed_by = ?, z_report = ? WHERE id = ?')
         .run(closedAt, user.id, JSON.stringify(report), shift.id);
       ctx.bus.emit('shift', { open: false, number: shift.number });
@@ -133,7 +144,7 @@ export function createShifts(ctx) {
       if (kind === 'out' && sum > shiftSummary(db, shift).cashInDrawer) throw badRequest('В кассе нет столько наличных');
       let fiscal;
       try {
-        fiscal = await ctx.adapters().fiscal[kind === 'in' ? 'cashIn' : 'cashOut']({ amount: sum, cashier: user.name });
+        fiscal = await ctx.adapters().fiscal[kind === 'in' ? 'cashIn' : 'cashOut']({ amount: sum, cashier: user.name, inn: innOf(user) });
       } catch (err) {
         throw conflict('Касса (ФР) не приняла операцию: ' + err.message);
       }

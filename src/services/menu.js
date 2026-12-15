@@ -42,6 +42,16 @@ export function createMenu(db) {
     if (!Number.isInteger(n) || n < 0 || n > 600) throw badRequest('Неверное время приготовления');
     return n;
   }
+  function measureValue(v) {
+    const n = Number(v ?? 0);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) throw badRequest('Вес/объём — целое число');
+    return n;
+  }
+  const unitValue = (v) => {
+    if (!['г', 'мл'].includes(v)) throw badRequest('Единица: г или мл');
+    return v;
+  };
+
   function barcodeValue(v, exceptId = 0) {
     const s = optionalText(v, 40);
     if (s && !/^[\w-]+$/.test(s)) throw badRequest('Неверный штрихкод');
@@ -62,6 +72,7 @@ export function createMenu(db) {
       id: p.id, categoryId: p.category_id, name: p.name, price: p.price,
       vat: p.vat, sort: p.sort, active: Boolean(p.active), stop: Boolean(p.stop),
       barcode: p.barcode, station: p.station, cookMinutes: p.cook_minutes,
+      marked: Boolean(p.marked), measure: p.measure, measureUnit: p.measure_unit, description: p.description ?? '', image: p.image ? `/img/${p.image}` : null,
       modifierGroupIds: groupsByProduct?.get(p.id) ?? [],
       ...(costs ? { cost: costs.get(p.id) ?? 0 } : {}),
     };
@@ -136,11 +147,12 @@ export function createMenu(db) {
     createProduct(b) {
       if (b.categoryId != null) category(b.categoryId);
       const r = db.prepare(
-        `INSERT INTO products (name, price, category_id, vat, sort, barcode, station, cook_minutes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO products (name, price, category_id, vat, sort, barcode, station, cook_minutes, marked, measure, measure_unit, description)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         requiredText(b.name, 'название', 120), kopecks(b.price, 'цена'), b.categoryId ?? null, vatValue(b.vat),
         sortValue(b.sort), barcodeValue(b.barcode), stationValue(b.station ?? 'kitchen'), minutes(b.cookMinutes ?? 10),
+        b.marked ? 1 : 0, measureValue(b.measure ?? 0), unitValue(b.measureUnit ?? 'г'), optionalText(b.description, 500),
       );
       setProductGroups(r.lastInsertRowid, b.modifierGroupIds);
       return productView(r.lastInsertRowid);
@@ -151,7 +163,7 @@ export function createMenu(db) {
       if (b.categoryId != null) category(b.categoryId);
       db.prepare(
         `UPDATE products SET name = ?, price = ?, category_id = ?, vat = ?, sort = ?, active = ?, stop = ?,
-           barcode = ?, station = ?, cook_minutes = ? WHERE id = ?`,
+           barcode = ?, station = ?, cook_minutes = ?, marked = ?, measure = ?, measure_unit = ?, description = ? WHERE id = ?`,
       ).run(
         b.name !== undefined ? requiredText(b.name, 'название', 120) : p.name,
         b.price !== undefined ? kopecks(b.price, 'цена') : p.price,
@@ -163,6 +175,10 @@ export function createMenu(db) {
         b.barcode !== undefined ? barcodeValue(b.barcode, id) : p.barcode,
         b.station !== undefined ? stationValue(b.station) : p.station,
         b.cookMinutes !== undefined ? minutes(b.cookMinutes) : p.cook_minutes,
+        b.marked !== undefined ? (b.marked ? 1 : 0) : p.marked,
+        b.measure !== undefined ? measureValue(b.measure) : p.measure,
+        b.measureUnit !== undefined ? unitValue(b.measureUnit) : p.measure_unit,
+        b.description !== undefined ? optionalText(b.description, 500) : p.description,
         id,
       );
       setProductGroups(id, b.modifierGroupIds);

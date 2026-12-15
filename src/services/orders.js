@@ -14,6 +14,25 @@ const DELIVERY_STATUSES = ['waiting', 'on_way', 'delivered'];
 const fiscalPaymentType = (method) => (method === 'cash' ? 'cash' : 'electronically');
 const paymentError = (message) => new AppError(402, message);
 
+// Честный знак kodi (DataMatrix): 01 + GTIN(14) + 21 + seriya ... Skaner prefiksi (]d2) olib tashlanadi.
+export function normalizeMark(raw) {
+  const code = String(raw ?? '').replace(/[\r\n]/g, '').replace(/^\](d2|C1|Q3)/, '').trim();
+  if (!/^01\d{14}21[\x1d\x20-\x7e]{6,}$/.test(code) || code.length > 200) return null;
+  return code;
+}
+export const markGtin = (code) => code.slice(2, 16);
+
+// Elektron chek uchun: telefon (+7XXXXXXXXXX) yoki email
+function receiptContact(v) {
+  const raw = String(v ?? '').trim();
+  if (!raw) return null;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) && raw.length <= 100) return raw.toLowerCase();
+  const d = raw.replace(/\D/g, '');
+  const phone = d.length === 10 ? '7' + d : d.length === 11 && /^[78]/.test(d) ? '7' + d.slice(1) : null;
+  if (!phone) throw badRequest('Чек: укажите телефон или email');
+  return '+' + phone;
+}
+
 export function createOrders(ctx, { customers, discounts, stock }) {
   const { db, bus } = ctx;
   const settings = () => ctx.settings();
@@ -27,7 +46,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
 
   function view(o) {
     const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
-    const payments = db.prepare('SELECT method, amount, ref, created_at FROM order_payments WHERE order_id = ? ORDER BY id').all(o.id);
+    const payments = db.prepare('SELECT method, amount, ref, slip, created_at FROM order_payments WHERE order_id = ? ORDER BY id').all(o.id);
     const table = o.table_id ? db.prepare('SELECT t.name, h.name AS hall FROM tables t JOIN halls h ON h.id = t.hall_id WHERE t.id = ?').get(o.table_id) : null;
     const c = o.customer_id ? db.prepare('SELECT id, name, phone, bonus FROM customers WHERE id = ?').get(o.customer_id) : null;
     return {
@@ -53,7 +72,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       cashReceived: o.cash_received,
       change: o.change_given,
       paymentRef: o.payment_ref,
-      payments: payments.map((p) => ({ method: p.method, amount: p.amount, ref: p.ref, at: p.created_at })),
+      payments: payments.map((p) => ({ method: p.method, amount: p.amount, ref: p.ref, slip: p.slip, at: p.created_at })),
       fiscal: o.fiscal ? JSON.parse(o.fiscal) : null,
       refundFiscal: o.refund_fiscal ? JSON.parse(o.refund_fiscal) : null,
       comment: o.comment,
@@ -77,7 +96,10 @@ export function createOrders(ctx, { customers, discounts, stock }) {
         id: i.id, productId: i.product_id, name: i.name, price: i.price, qty: i.qty, sum: i.sum,
         discount: i.discount, vat: i.vat, modifiers: i.modifiers ? JSON.parse(i.modifiers) : [],
         comment: i.comment, station: i.station, cookMinutes: i.cook_minutes, cost: i.cost, addedAt: i.added_at,
+        marks: i.marks ? JSON.parse(i.marks) : [],
       })),
+      receiptContact: o.receipt_contact,
+      extStatus: o.ext_status,
     };
   }
 
@@ -97,11 +119,20 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     return (db.prepare('SELECT MAX(number) AS n FROM orders WHERE substr(created_at, 1, 10) = ?').get(day).n ?? 0) + 1;
   }
 
+  // Kod allaqachon sotilganmi (qaytarilmagan, bekor qilinmagan buyurtmada)
+  function markSold(code) {
+    return Boolean(db.prepare(
+      `SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id
+       WHERE i.marks LIKE ? ESCAPE '!' AND o.status <> 'cancelled' AND o.payment_status <> 'refunded' LIMIT 1`,
+    ).get(`%${JSON.stringify(code).replace(/[!%_]/g, (c) => '!' + c)}%`));
+  }
+
   // Savatdagi narsalarni bazadagi haqiqiy narxlar bo'yicha hisoblash (brauzer narxiga ishonilmaydi).
   // Bir xil taom + bir xil modifikatorlar + bir xil izoh — bitta qatorga birlashadi.
   function buildLines(items) {
     if (!Array.isArray(items) || items.length === 0) throw badRequest('Корзина пуста');
     const merged = new Map();
+    const seenMarks = new Set();
     for (const it of items) {
       const productId = positiveInt(it?.productId, 'блюдо');
       const qty = positiveInt(it?.qty, 'количество');
@@ -132,12 +163,27 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       }
       mods.sort((a, b) => a.id - b.id);
       const comment = optionalText(it.comment, 120);
-      const key = `${productId}|${mods.map((m) => `${m.id}x${m.qty}`).join(',')}|${comment ?? ''}`;
+      // Markirovkali tovar: har bir donaga skanerlangan kod
+      let marks = null;
+      if (p.marked) {
+        const list = Array.isArray(it.marks) ? it.marks.map(normalizeMark) : [];
+        if (list.length !== qty || list.some((c) => !c)) throw badRequest(`«${p.name}»: отсканируйте код маркировки на каждой единице`);
+        for (const c of list) {
+          if (p.barcode && /^\d{8,14}$/.test(p.barcode) && !markGtin(c).endsWith(p.barcode.padStart(13, '0').slice(-13))) {
+            throw badRequest(`Код маркировки не от товара «${p.name}»`);
+          }
+          if (seenMarks.has(c)) throw badRequest('Этот код маркировки уже в чеке');
+          seenMarks.add(c);
+          if (markSold(c)) throw badRequest('Этот код маркировки уже продан');
+        }
+        marks = list;
+      }
+      const key = `${productId}|${mods.map((m) => `${m.id}x${m.qty}`).join(',')}|${comment ?? ''}|${marks ? marks.join(',') : ''}`;
       const price = p.price + mods.reduce((a, m) => a + m.price * m.qty, 0);
       const prev = merged.get(key);
       if (prev) { prev.qty += qty; prev.sum = prev.price * prev.qty; continue; }
       merged.set(key, {
-        productId, name: p.name, price, qty, sum: price * qty, vat: p.vat, comment,
+        productId, name: p.name, price, qty, sum: price * qty, vat: p.vat, comment, marks,
         modifiers: mods.map(({ id, name, price: mp, qty: q }) => ({ id, name, price: mp, qty: q })),
         station: p.station, cookMinutes: p.cook_minutes, cost: stock.unitCost(productId, mods),
       });
@@ -248,19 +294,21 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       const res = await adapters.terminal.pay({ amount: p.amount, confirmed: Boolean(p.src.terminalConfirmed) });
       if (!res.ok) throw paymentError(res.error || 'Оплата картой не прошла');
       p.ref = res.ref ?? null;
+      p.slip = res.slip ?? null;
     }
     return out;
   }
 
   function insertItems(orderId, lines, addedAt = null) {
     const ins = db.prepare(
-      `INSERT INTO order_items (order_id, product_id, name, price, qty, sum, discount, vat, modifiers, comment, station, cook_minutes, cost, added_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO order_items (order_id, product_id, name, price, qty, sum, discount, vat, modifiers, comment, station, cook_minutes, cost, added_at, marks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     return lines.map((l) => Number(ins.run(
       orderId, l.productId ?? null, l.name, l.price, l.qty, l.sum, l.discount ?? 0, l.vat ?? 'none',
       l.modifiers?.length ? JSON.stringify(l.modifiers) : null, l.comment ?? null,
       l.station ?? 'kitchen', l.cookMinutes ?? 10, l.cost ?? 0, addedAt,
+      l.marks?.length ? JSON.stringify(l.marks) : null,
     ).lastInsertRowid));
   }
 
@@ -285,8 +333,8 @@ export function createOrders(ctx, { customers, discounts, stock }) {
   // To'lovni yozish: to'lovlar, chegirma, bonuslar. Tranzaksiya ichida chaqiriladi.
   function markPaid(orderId, q, paid, shiftId) {
     const stamp = now();
-    const ins = db.prepare('INSERT INTO order_payments (order_id, shift_id, method, amount, ref, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const p of paid) ins.run(orderId, shiftId, p.method, p.amount, p.ref ?? null, stamp);
+    const ins = db.prepare('INSERT INTO order_payments (order_id, shift_id, method, amount, ref, slip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const p of paid) ins.run(orderId, shiftId, p.method, p.amount, p.ref ?? null, p.slip ?? null, stamp);
     const cash = paid.find((p) => p.method === 'cash');
     const method = new Set(paid.map((p) => p.method)).size > 1 ? 'mixed' : paid[0].method;
     db.prepare(
@@ -313,7 +361,7 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     const o = row(orderId);
     const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(orderId).map((i) => ({
       name: i.modifiers ? `${i.name} (${JSON.parse(i.modifiers).map((m) => m.name).join(', ')})` : i.name,
-      price: i.price, qty: i.qty, sum: i.sum - i.discount, vat: i.vat,
+      price: i.price, qty: i.qty, sum: i.sum - i.discount, vat: i.vat, marks: i.marks ? JSON.parse(i.marks) : null,
     }));
     if (o.delivery_fee > 0) items.push({ name: 'Доставка', price: o.delivery_fee, qty: 1, sum: o.delivery_fee, vat: 'none', service: true });
     const byType = new Map();
@@ -324,7 +372,10 @@ export function createOrders(ctx, { customers, discounts, stock }) {
     let result;
     try {
       result = await ctx.adapters().fiscal.receipt({
-        type, items, payments: [...byType].map(([t, sum]) => ({ type: t, sum })), total: o.total, cashier: user?.name,
+        type, items, payments: [...byType].map(([t, sum]) => ({ type: t, sum })), total: o.total,
+        cashier: user?.name, inn: user?.id ? db.prepare('SELECT inn FROM users WHERE id = ?').get(user.id)?.inn : null,
+        clientContact: settings().receipt_send === '1' ? o.receipt_contact : null,
+        markingCheck: settings().marking_check === '1',
       });
     } catch (err) {
       result = { ok: false, error: err.message };
@@ -348,7 +399,42 @@ export function createOrders(ctx, { customers, discounts, stock }) {
 
   async function afterPaid(id, user) {
     try { stock.writeOffOrder(id); } catch (e) { ctx.log?.error?.(e); }
-    return printReceipt(id, 'sell', user);
+    const fiscal = await printReceipt(id, 'sell', user);
+    await printSlips(id);
+    return fiscal;
+  }
+
+  // Bank terminali slipi (terminalning o'z printeri bo'lmasa) — kassa printerida
+  async function printSlips(id) {
+    if (settings().print_slip !== '1') return;
+    for (const p of db.prepare("SELECT slip FROM order_payments WHERE order_id = ? AND slip IS NOT NULL AND slip <> ''").all(id)) {
+      await ctx.adapters().fiscal.printText?.(p.slip.split(/\r?\n/)).catch((e) => ctx.log?.error?.(`Слип: ${e.message}`));
+    }
+  }
+
+  // Пречек (mehmonga hisob): fiskal emas, kassa yoki oshxona printerida
+  function prebillLines(o) {
+    const w = 32;
+    const row2 = (l, r) => {
+      const left = String(l).slice(0, w - String(r).length - 1);
+      return left + ' '.repeat(Math.max(1, w - left.length - String(r).length)) + r;
+    };
+    const m = (k) => (k / 100).toFixed(2);
+    const lines = [
+      { text: settings().company_name, alignment: 'center' },
+      { text: 'ПРЕДВАРИТЕЛЬНЫЙ СЧЁТ', alignment: 'center' },
+      { text: `Заказ №${o.number}${o.tableName ? ' · ' + o.tableName : ''}`, alignment: 'center' },
+      '-'.repeat(w),
+    ];
+    for (const i of o.items) {
+      lines.push(row2(`${i.name}${i.modifiers.length ? ' (' + i.modifiers.map((x) => x.name).join(', ') + ')' : ''}`, ''));
+      lines.push(row2(`  ${i.qty} x ${m(i.price)}`, m(i.sum)));
+    }
+    lines.push('-'.repeat(w));
+    if (o.deliveryFee) lines.push(row2('Доставка', m(o.deliveryFee)));
+    lines.push(row2('ИТОГО', m(o.total)));
+    lines.push({ text: 'Не является фискальным документом', alignment: 'center' });
+    return lines;
   }
 
   function orderFields(body, user, shift) {
@@ -429,10 +515,12 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       }
       const q = quote(lines, { ...body, customerId: f.customerId, deliveryFee: f.deliveryFee }, { canDiscount });
       if (q.total <= 0) throw badRequest('Сумма к оплате должна быть больше нуля');
+      const contact = receiptContact(body.receiptContact);
       const paid = await takePayments(body.payment, body.payments, q.total);
       const id = tx(db, () => {
         const oid = insertOrder(f, lines);
         markPaid(oid, q, paid, shift.id);
+        if (contact) db.prepare('UPDATE orders SET receipt_contact = ? WHERE id = ?').run(contact, oid);
         return oid;
       });
       const fiscal = await afterPaid(id, user);
@@ -449,10 +537,12 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       const customerId = body.customerId ?? o.customer_id;
       const q = quote(lines, { ...body, customerId, deliveryFee: o.delivery_fee }, { canDiscount });
       if (q.total <= 0) throw badRequest('Сумма к оплате должна быть больше нуля');
+      const contact = receiptContact(body.receiptContact);
       const paid = await takePayments(body.payment, body.payments, q.total);
       tx(db, () => {
         unpaid(id);
         markPaid(id, q, paid, shift.id);
+        if (contact) db.prepare('UPDATE orders SET receipt_contact = ? WHERE id = ?').run(contact, id);
       });
       const fiscal = await afterPaid(id, user);
       return { order: emit(id), fiscal };
@@ -481,7 +571,10 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       const n = qty ? Math.min(positiveInt(qty, 'количество'), it.qty) : it.qty;
       tx(db, () => {
         if (n >= it.qty) db.prepare('DELETE FROM order_items WHERE id = ?').run(itemId);
-        else db.prepare('UPDATE order_items SET qty = ?, sum = price * ? WHERE id = ?').run(it.qty - n, it.qty - n, itemId);
+        else {
+          const marks = it.marks ? JSON.stringify(JSON.parse(it.marks).slice(0, it.qty - n)) : null;
+          db.prepare('UPDATE order_items SET qty = ?, sum = price * ?, marks = ? WHERE id = ?').run(it.qty - n, it.qty - n, marks, itemId);
+        }
         const note = `Убрано: ${it.name} × ${n} (${why})`;
         db.prepare("UPDATE orders SET comment = TRIM(COALESCE(comment || '; ', '') || ?) WHERE id = ?").run(note, id);
         recalc(id);
@@ -530,9 +623,12 @@ export function createOrders(ctx, { customers, discounts, stock }) {
           if (n >= it.qty) {
             db.prepare('UPDATE order_items SET order_id = ? WHERE id = ?').run(nid, it.id);
           } else {
-            db.prepare('UPDATE order_items SET qty = ?, sum = price * ? WHERE id = ?').run(it.qty - n, it.qty - n, it.id);
+            const marks = it.marks ? JSON.parse(it.marks) : null;
+            db.prepare('UPDATE order_items SET qty = ?, sum = price * ?, marks = ? WHERE id = ?')
+              .run(it.qty - n, it.qty - n, marks ? JSON.stringify(marks.slice(0, it.qty - n)) : null, it.id);
             insertItems(nid, [{ ...it, productId: it.product_id, qty: n, sum: it.price * n, discount: 0,
-              modifiers: it.modifiers ? JSON.parse(it.modifiers) : [], cookMinutes: it.cook_minutes }], it.added_at);
+              modifiers: it.modifiers ? JSON.parse(it.modifiers) : [], cookMinutes: it.cook_minutes,
+              marks: marks ? marks.slice(it.qty - n) : null }], it.added_at);
           }
         }
         recalc(id);
@@ -551,6 +647,24 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       if (!why) throw badRequest('Укажите причину отмены');
       db.prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ?, cancelled_at = ? WHERE id = ?").run(why, now(), id);
       return emit(id);
+    },
+
+    // Пречек: mehmonga to'lovdan oldin hisob
+    async prebill(id) {
+      const o = get(id);
+      if (o.status === 'cancelled') throw conflict('Заказ отменён');
+      const mode = settings().prebill_printer;
+      const lines = prebillLines(o);
+      if (mode === 'none') return { ok: true, printed: false, lines: lines.map((l) => (typeof l === 'string' ? l : l.text)) };
+      const a = ctx.adapters();
+      try {
+        if (mode === 'kitchen' && !a.kitchenPrinter) throw new Error('принтер кухни не настроен');
+        if (mode === 'kitchen') await a.kitchenPrinter.printText(lines.map((l) => (typeof l === 'string' ? l : l.text)));
+        else await a.fiscal.printText(lines);
+      } catch (e) {
+        throw new AppError(502, `Принтер: ${e.message}`);
+      }
+      return { ok: true, printed: true, lines: lines.map((l) => (typeof l === 'string' ? l : l.text)) };
     },
 
     // Chek chiqmay qolgan bo'lsa (printer o'chiq, qog'oz tugagan) — qayta chiqarish.
@@ -605,7 +719,9 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       return { order: emit(id), fiscal };
     },
 
-    // Yandex: allaqachon to'langan. Bir xil buyurtma ikki marta kelsa — ikkinchisi e'tiborsiz qoldiriladi.
+    // Agregator (Yandex) buyurtmasi. Bir xil buyurtma ikki marta kelsa — ikkinchisi e'tiborsiz qoldiriladi.
+    // data: { externalId, items: [{ productId?, name, price, qty, modifiers? }], paid (default true), orderType,
+    //         ourCourier, comment, clientName, clientPhone, address, discount, extStatus, extData }
     async createExternal(source, data) {
       if (!data.externalId) throw badRequest('Нет номера заказа');
       const existing = db.prepare('SELECT id FROM orders WHERE source = ? AND external_id = ?').get(source, data.externalId);
@@ -613,33 +729,79 @@ export function createOrders(ctx, { customers, discounts, stock }) {
 
       if (!Array.isArray(data.items) || data.items.length === 0) throw badRequest('В заказе нет позиций');
       const lines = data.items.map((it) => {
-        const name = String(it.name ?? '').trim();
+        const p = it.productId
+          ? db.prepare('SELECT * FROM products WHERE id = ?').get(it.productId)
+          : db.prepare('SELECT * FROM products WHERE name = ? LIMIT 1').get(String(it.name ?? '').trim());
+        const name = String(it.name ?? p?.name ?? '').trim();
         if (!name) throw badRequest('Позиция без названия');
         const price = kopecks(it.price, 'цена позиции');
         const qty = positiveInt(it.qty, 'количество');
-        const p = db.prepare('SELECT * FROM products WHERE name = ? LIMIT 1').get(name);
         return {
           productId: p?.id ?? null, name, price, qty, sum: price * qty, vat: p?.vat ?? 'none',
-          station: p?.station ?? 'kitchen', cookMinutes: p?.cook_minutes ?? 10, cost: p ? stock.unitCost(p.id) : 0,
+          modifiers: it.modifiers ?? [], station: p?.station ?? 'kitchen', cookMinutes: p?.cook_minutes ?? 10,
+          cost: p ? stock.unitCost(p.id) : 0,
         };
       });
       const subtotal = lines.reduce((a, l) => a + l.sum, 0);
+      const discountTotal = Math.min(subtotal, Math.max(0, Number(data.discount) || 0));
+      const paid = data.paid !== false;
+      const orderType = data.orderType ?? 'delivery';
       const shift = openShift();
       const id = tx(db, () => {
         const oid = insertOrder({
-          shiftId: shift?.id, source, externalId: data.externalId, orderType: 'delivery', subtotal,
-          comment: optionalText(data.comment), clientName: optionalText(data.clientName, 60),
-          deliveryAddress: optionalText(data.address, 200),
+          shiftId: shift?.id, source, externalId: data.externalId, orderType, subtotal,
+          comment: optionalText(data.comment, 500), clientName: optionalText(data.clientName, 60),
+          clientPhone: optionalText(data.clientPhone, 30), deliveryAddress: optionalText(data.address, 300),
         }, lines);
-        db.prepare('UPDATE orders SET delivery_status = NULL WHERE id = ?').run(oid); // kuryer — Yandexniki
-        markPaid(oid, { subtotal, discount: null, discountTotal: 0, bonusUsed: 0, bonusEarned: 0, total: subtotal, customer: null },
-          [{ method: 'yandex', amount: subtotal }], shift?.id ?? null);
+        // Kuryer Yandexniki bo'lsa — bizning yetkazish holati kerak emas
+        if (!data.ourCourier) db.prepare('UPDATE orders SET delivery_status = NULL WHERE id = ?').run(oid);
+        db.prepare('UPDATE orders SET ext_status = ?, ext_data = ?, total = ?, discount_total = ?, discount_name = ? WHERE id = ?').run(
+          data.extStatus ?? null, data.extData ? JSON.stringify(data.extData) : null, subtotal - discountTotal, discountTotal,
+          discountTotal ? 'Скидка агрегатора' : null, oid,
+        );
+        if (paid) {
+          markPaid(oid, { subtotal, discount: null, discountTotal, bonusUsed: 0, bonusEarned: 0, total: subtotal - discountTotal, customer: null },
+            [{ method: 'yandex', amount: subtotal - discountTotal }], shift?.id ?? null);
+          // markPaid chegirma nomini o'chirib yuboradi — qaytaramiz
+          if (discountTotal) db.prepare("UPDATE orders SET discount_name = 'Скидка агрегатора' WHERE id = ?").run(oid);
+        }
         return oid;
       });
-      try { stock.writeOffOrder(id); } catch (e) { ctx.log?.error?.(e); }
-      if (settings().yandex_fiscalize === '1' && shift) await printReceipt(id, 'sell', null);
+      if (paid) {
+        try { stock.writeOffOrder(id); } catch (e) { ctx.log?.error?.(e); }
+        if (settings().yandex_fiscalize === '1' && shift) await printReceipt(id, 'sell', null);
+      }
       await printKitchen(id);
-      return { order: emit(id), duplicate: false };
+      const order = emit(id);
+      bus.emit('external-order', { id, number: order.number, source });
+      return { order, duplicate: false };
+    },
+
+    // Agregator buyurtmani bekor qildi (mijoz rad etdi va h.k.)
+    async cancelExternal(id, reason) {
+      const o = row(id);
+      if (o.status === 'cancelled') return get(id);
+      tx(db, () => {
+        const stamp = now();
+        if (o.payment_status === 'paid') {
+          const shift = openShift();
+          for (const p of db.prepare('SELECT * FROM order_payments WHERE order_id = ? AND amount > 0').all(id)) {
+            db.prepare('INSERT INTO order_payments (order_id, shift_id, method, amount, ref, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+              .run(id, shift?.id ?? p.shift_id, p.method, -p.amount, p.ref, stamp);
+          }
+          db.prepare("UPDATE orders SET payment_status = 'refunded', refunded_at = ?, refund_shift_id = ?, refund_reason = ? WHERE id = ?")
+            .run(stamp, shift?.id ?? null, reason, id);
+        }
+        db.prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ?, cancelled_at = ?, ext_status = 'CANCELLED' WHERE id = ?")
+          .run(reason, stamp, id);
+      });
+      if (o.fiscal && JSON.parse(o.fiscal).ok) await printReceipt(id, 'sellReturn', null);
+      return emit(id);
+    },
+
+    setExtStatus(id, extStatus) {
+      db.prepare('UPDATE orders SET ext_status = ? WHERE id = ?').run(extStatus, id);
+      return emit(id);
     },
 
     // Sayt orqali buyurtma: to'lanmagan, kassada (yoki kuryerga) to'lanadi.
@@ -678,9 +840,6 @@ export function createOrders(ctx, { customers, discounts, stock }) {
         .run(status, status, now(), id);
       const order = emit(id);
       if (status === 'ready') bus.emit('ready', { id, number: o.number });
-      if (o.source === 'yandex') {
-        await ctx.adapters().yandex.notifyStatus(row(id)).catch(() => {});
-      }
       return order;
     },
 

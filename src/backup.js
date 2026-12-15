@@ -23,7 +23,7 @@ export function createBackup(db, dbFile) {
       db.exec(`VACUUM INTO '${join(dir, name).replaceAll("'", "''")}'`);
       const files = list().files;
       for (const f of files.slice(KEEP)) unlinkSync(join(dir, f.name));
-      return { ok: true, file: name };
+      return { ok: true, file: name, path: join(dir, name) };
     },
     // Bugun nusxa bo'lmasa — qiladi
     daily() {

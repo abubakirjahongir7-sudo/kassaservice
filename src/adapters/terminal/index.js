@@ -2,8 +2,10 @@
 //  - mock:   SINOV. To'lov doim "o'tdi" deb qaytadi.
 //  - manual: terminal alohida ishlaydi. Kassir summani terminalga o'zi kiritadi,
 //            to'lov o'tgach kassada "Оплата прошла" tugmasini bosadi.
-//  Bank tanlangach (Sber, T-Bank, VTB ...) shu yerga uning drayveri qo'shiladi.
+//  - sber_upos: Sberbank pinpadi (UPOS, sb_pilot.exe) — summa terminalga avtomatik boradi.
+//  Boshqa banklar (VTB, PSB, T-Bank ...) uchun hozircha "manual" rejimi.
 import { randomUUID } from 'node:crypto';
+import { createSberUpos } from './sber-upos.js';
 
 function createMockTerminal() {
   return {
@@ -36,5 +38,8 @@ function createManualTerminal() {
 }
 
 export function createTerminal(settings) {
+  if (settings.terminal_driver === 'sber_upos') {
+    return createSberUpos({ dir: settings.terminal_path, timeoutSec: Number(settings.terminal_timeout) || 120 });
+  }
   return settings.terminal_driver === 'manual' ? createManualTerminal() : createMockTerminal();
 }

@@ -34,9 +34,18 @@ export function createMockFiscal() {
     },
     async cashIn({ amount }) { return doc({ operation: 'cashIn', amount }); },
     async cashOut({ amount }) { return doc({ operation: 'cashOut', amount }); },
-    async receipt({ type, items, payments, total }) {
+    async receipt({ type, items, payments, total, clientContact }) {
       if (!shiftOpen) shiftOpen = true; // sinovda smena avtomatik ochiladi
-      return doc({ type, items: items.length, payments, total });
+      const marks = items.reduce((a, i) => a + (i.marks?.length ?? 0), 0);
+      return doc({ type, items: items.length, payments, total, ...(marks ? { marks } : {}), ...(clientContact ? { sentTo: clientContact } : {}) });
+    },
+    async correction({ kind, total }) {
+      return doc({ type: kind, total });
+    },
+    // Sinovda qog'ozga chiqmaydi — oxirgi chop etilgan matn saqlanadi
+    async printText(lines) {
+      this.lastPrinted = lines.map((l) => (typeof l === 'string' ? l : l.text));
+      return { ok: true, mock: true };
     },
   };
 }

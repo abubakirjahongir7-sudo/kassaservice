@@ -1,7 +1,8 @@
 // SBP (Система быстрых платежей) — QR orqali to'lov.
 // Hozir faqat SINOV rejimi: QR kod chiqadi, to'lov bir necha soniyadan keyin "o'tdi" bo'ladi.
-// Bank tanlangach (T-Bank, Sber, Tochka ...) shu yerga uning API'si ulanadi.
+// tbank — T-Bank internet-ekvayring orqali haqiqiy SBP (tbank.js).
 import { randomUUID } from 'node:crypto';
+import { createTbankSbp } from './tbank.js';
 
 function createMockSbp({ autoPayMs = 5000 } = {}) {
   const payments = new Map();
@@ -42,6 +43,12 @@ function createMockSbp({ autoPayMs = 5000 } = {}) {
   };
 }
 
-export function createSbp(settings, opts) {
+export function createSbp(settings, opts = {}) {
+  if (settings.sbp_driver === 'tbank') {
+    return createTbankSbp({
+      terminalKey: settings.tbank_terminal_key, password: settings.tbank_password, url: settings.tbank_url,
+      fetchImpl: opts.fetchImpl,
+    });
+  }
   return createMockSbp(opts);
 }

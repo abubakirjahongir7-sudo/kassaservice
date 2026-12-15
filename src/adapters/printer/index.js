@@ -38,28 +38,30 @@ export function ticketText({ station, order, items }) {
 }
 
 function createEscpos(hosts, { timeoutMs = 5000 } = {}) {
+  async function send(target, text, big) {
+    if (!target) throw new Error('Не указан адрес принтера');
+    const [host, port = '9100'] = target.split(':');
+    const { connect } = await import('node:net');
+    const data = Buffer.from([
+      0x1b, 0x40, // init
+      0x1b, 0x74, 17, // code page CP866
+      ...(big ? [0x1d, 0x21, 0x11] : []), // katta shrift
+      ...cp866(text),
+      0x0a, 0x0a, 0x0a, 0x0a,
+      0x1d, 0x56, 0x42, 0x00, // qog'ozni kesish
+    ]);
+    await new Promise((resolve, reject) => {
+      const sock = connect({ host, port: Number(port) }, () => sock.end(data, resolve));
+      sock.setTimeout(timeoutMs, () => { sock.destroy(); reject(new Error(`принтер ${target} не отвечает`)); });
+      sock.on('error', reject);
+    });
+    return { ok: true };
+  }
   return {
     name: 'escpos',
-    async print(job) {
-      const target = hosts[job.station] || hosts.kitchen;
-      if (!target) return { ok: false, error: 'Не указан адрес принтера' };
-      const [host, port = '9100'] = target.split(':');
-      const { connect } = await import('node:net');
-      const data = Buffer.from([
-        0x1b, 0x40, // init
-        0x1b, 0x74, 17, // code page CP866
-        0x1d, 0x21, 0x11, // katta shrift
-        ...cp866(ticketText(job)),
-        0x0a, 0x0a, 0x0a, 0x0a,
-        0x1d, 0x56, 0x42, 0x00, // qog'ozni kesish
-      ]);
-      await new Promise((resolve, reject) => {
-        const sock = connect({ host, port: Number(port) }, () => sock.end(data, resolve));
-        sock.setTimeout(timeoutMs, () => { sock.destroy(); reject(new Error(`принтер ${target} не отвечает`)); });
-        sock.on('error', reject);
-      });
-      return { ok: true };
-    },
+    print: (job) => send(hosts[job.station] || hosts.kitchen, ticketText(job), true),
+    // Oddiy matn (пречек va h.k.) — oshxona printerida
+    printText: (lines) => send(hosts.kitchen, lines.join('\n'), false),
   };
 }
 
@@ -77,6 +79,10 @@ export function createKitchenPrinter(settings, { log = console } = {}) {
         printed.push(text);
         if (printed.length > 50) printed.shift();
         log.info?.(`[Принтер ${job.station}]\n${text}`);
+        return { ok: true };
+      },
+      async printText(lines) {
+        printed.push(lines.join('\n'));
         return { ok: true };
       },
     };
