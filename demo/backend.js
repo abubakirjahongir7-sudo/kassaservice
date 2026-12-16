@@ -61,9 +61,14 @@ export async function createDemoBackend({ wasmBinary }) {
     return out.body;
   };
 
-  // Boshlang'ich ma'lumotlar: stollar, ombor, chegirmalar, xodimlar. Menyu bo'sh — taomlarni foydalanuvchi o'zi qo'shadi
+  // Boshlang'ich ma'lumotlar: stollar, ombor, chegirmalar, xodimlar. Menyu — faqat 6 ta sinov taomi
   const admin = (await call('POST', '/auth/login', { pin: '1234' })).token;
   await seedDemo(call, admin, { db, menu: false });
+  // Sinov uchun oddiy menyu (faqat demoda)
+  const testCat = await call('POST', '/categories', { name: 'Тест', sort: 1 }, admin);
+  for (const [name, rub] of [['Тест 1', 150], ['Тест 2', 250], ['Тест 3', 300], ['Тест 4', 200], ['Тест 5', 500], ['Тест 6', 450]]) {
+    await call('POST', '/products', { name, price: rub * 100, categoryId: testCat.id }, admin);
+  }
 
   const tokens = {
     admin,
