@@ -38,16 +38,17 @@ async function gunzip(b64) {
   const demo = window.KassaDemo;
   const ROLE = { login: null, kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', courier: 'courier', site: null };
   const frames = {};
-  for (const [name, html] of Object.entries(PAGES)) {
-    const role = ROLE[name];
+  const makeFrame = (name, role = ROLE[name]) => {
     const session = role ? JSON.stringify({ token: demo.tokens[role], user: demo.users[role] }) : '{}';
     const f = document.createElement('iframe');
-    f.srcdoc = html.replace('/*DEMO_SESSION*/', () => `window.__DEMO_SESSION__=${session};`);
+    f.srcdoc = PAGES[name].replace('/*DEMO_SESSION*/', () => `window.__DEMO_SESSION__=${session};`);
     f.title = name;
     f.style.visibility = name === 'login' ? 'visible' : 'hidden';
-    document.getElementById('frames').append(f);
+    if (frames[name]) frames[name].replaceWith(f); else document.getElementById('frames').append(f);
     frames[name] = f;
-  }
+  };
+  for (const name of Object.keys(PAGES)) makeFrame(name);
+  let kassaRole = 'cashier';
   // Ichki oynalardan kelgan API so'rovlari
   window.addEventListener('message', async (e) => {
     const m = e.data;
@@ -65,7 +66,7 @@ async function gunzip(b64) {
     for (const f of Object.values(frames)) f.contentWindow?.postMessage({ __kassa: 1, type: 'event', event, data }, '*');
   });
   // Ekranlar orasida o'tish: kassa bosh menyusidagi havolalar orqali
-  const START = { admin: 'admin', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
+  const START = { admin: 'kassa', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
   const TITLE = { kassa: 'кассе', admin: 'админ-панели', kitchen: 'кухне', courier: 'курьеру' };
   const PATH = { '/': 'login', '/kassa': 'kassa', '/kitchen': 'kitchen', '/admin': 'admin', '/display': 'display', '/board': 'board', '/courier': 'courier', '/order': 'site' };
   let home = 'kassa';
@@ -77,6 +78,8 @@ async function gunzip(b64) {
   };
   back.addEventListener('click', () => show(home));
   function unlock(role) {
+    // Kassa kirgan xodim nomidan ochiladi (administrator ham avval kassaga tushadi)
+    if ((role === 'admin' || role === 'cashier') && role !== kassaRole) { kassaRole = role; makeFrame('kassa', role); }
     home = START[role] ?? 'kassa';
     show(home);
   }
