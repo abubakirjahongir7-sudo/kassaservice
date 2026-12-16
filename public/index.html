@@ -86,7 +86,7 @@
         <span>Kassa<span class="pro">pro</span></span>
       </div>
       <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
-      <div class="place" id="place"><span class="dot"></span><span id="company">Подключение…</span></div>
+      <div class="place" id="place"><span class="dot"></span><span id="status">Подключение…</span></div>
     </aside>
 
     <main class="pin-side">
@@ -123,10 +123,10 @@
     tick();
     setInterval(tick, 10000);
 
-    // Zavedeniye nomi va server bilan aloqa
+    // Server bilan aloqa (kirish ekranida faqat Kassapro brendi ko'rinadi, kafe nomi emas)
     api('GET', '/public/info')
-      .then((r) => { $('company').textContent = r.company; })
-      .catch(() => { $('place').classList.add('off'); $('company').textContent = 'Нет связи с сервером'; });
+      .then(() => { $('status').textContent = 'Kassapro · касса для кафе и ресторанов'; })
+      .catch(() => { $('place').classList.add('off'); $('status').textContent = 'Нет связи с сервером'; });
 
     const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M17 9l-5 6M12 9l5 6"/></svg>';
     const GO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
