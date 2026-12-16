@@ -73,6 +73,25 @@
     .empty { color: #6b7280; font-size: 14px; padding: 4px 0; }
     .foot { display: flex; justify-content: center; margin-top: 18px; }
     .foot .btn { min-height: 44px; }
+
+    /* Qulf: panel orqada xira, o'rtada QR-kod va PIN */
+    body.locked .hero, body.locked main { filter: blur(9px); pointer-events: none; user-select: none; }
+    .lock { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 25, 45, .45); }
+    .lock.hidden { display: none; }
+    .lock-box { width: 100%; max-width: 380px; background: #fff; border-radius: 24px; padding: 26px 24px 22px; text-align: center; box-shadow: 0 30px 80px rgba(0, 0, 0, .35); }
+    .lock-box h2 { font-size: 21px; }
+    .lock-box .sub { color: #6b7280; font-size: 14px; margin-top: 6px; }
+    .lock-qr { width: 230px; height: 230px; margin: 16px auto 6px; padding: 8px; border-radius: 16px; background: #fff; border: 1px solid #e3e6ea; }
+    .lock-qr svg { width: 100%; height: 100%; display: block; }
+    .lock-url { font-size: 13px; color: #6b7280; overflow-wrap: anywhere; }
+    .lock-or { display: flex; align-items: center; gap: 10px; color: #9aa1ab; font-size: 13px; margin: 16px 0 12px; }
+    .lock-or::before, .lock-or::after { content: ''; flex: 1; height: 1px; background: #e3e6ea; }
+    .lock-pin { display: flex; gap: 8px; }
+    .lock-pin input { flex: 1; min-width: 0; height: 52px; font-size: 24px; text-align: center; letter-spacing: 8px; border: 2px solid #d6dbe1; border-radius: 14px; }
+    .lock-pin input:focus { outline: none; border-color: #00808e; }
+    .lock-pin button { height: 52px; padding: 0 20px; border: 0; border-radius: 14px; background: #00566f; color: #fff; font-weight: 800; font-size: 16px; cursor: pointer; }
+    .lock-msg { min-height: 22px; margin-top: 10px; color: #c62828; font-weight: 600; font-size: 14px; }
+    .lock-close { margin-top: 4px; background: none; border: 0; color: #6b7280; cursor: pointer; min-height: 40px; }
   </style>
 </head>
 <body>
@@ -107,11 +126,30 @@
     <div class="card"><h3>Топ блюд</h3><div id="top"></div></div>
     <div class="card"><h3>Кассиры</h3><div id="cashiers"></div></div>
     <div class="card hidden" id="stockCard"><h3>Заканчивается на складе</h3><div id="stock"></div></div>
-    <div class="foot"><button class="btn" id="outBtn">Выйти</button></div>
+    <div class="foot"><button class="btn" id="outBtn">Заблокировать</button></div>
   </main>
 
+  <div class="lock hidden" id="lock">
+    <div class="lock-box">
+      <h2>Панель владельца</h2>
+      <div id="qrPart">
+        <div class="sub">Отсканируйте камерой телефона — откроется на телефоне</div>
+        <div class="lock-qr" id="qr"></div>
+        <div class="lock-url" id="qrUrl"></div>
+        <div class="lock-or">или смотреть здесь</div>
+      </div>
+      <div class="sub" id="pinHint">Введите PIN-код владельца</div>
+      <form class="lock-pin" id="pinForm" autocomplete="off">
+        <input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" aria-label="PIN-код">
+        <button type="submit">Войти</button>
+      </form>
+      <div class="lock-msg" id="lockMsg"></div>
+      <button class="lock-close hidden" id="lockClose" type="button">Закрыть</button>
+    </div>
+  </div>
+
   <script type="module">
-    import { api, money, esc, requireLogin, listen, logout, todayStr, time, debounce } from '/js/common.js';
+    import { api, money, esc, listen, todayStr, time, debounce } from '/js/common.js';
 
     const $ = (id) => document.getElementById(id);
     let date = todayStr();
@@ -183,19 +221,84 @@
       $('stock').innerHTML = s.lowStock.map((n) => `<div class="row2"><span>${esc(n)}</span></div>`).join('');
     }
 
-    async function load() {
+    // Panelning o'z sessiyasi: kassadagi kassir sessiyasiga tegmaydi.
+    // Kassadan ochilganda PIN eslab qolinmaydi (kompyuter umumiy), telefonda — eslab qolinadi.
+    const FROM_KASSA = new URLSearchParams(location.search).get('from') === 'kassa';
+    const KEY = 'kassa_owner_token';
+    const store = (() => { try { localStorage.getItem('x'); return localStorage; } catch { return null; } })();
+    let token = FROM_KASSA ? null : store?.getItem(KEY) ?? null;
+    let es = null;
+
+    // Orqa fonda xira ko'rinadigan bo'sh panel
+    const EMPTY = { date, day: { revenue: 0, ordersCount: 0, averageCheck: 0, discounts: 0, byMethod: {}, products: [], byCashier: [] },
+      prevRevenue: 0, week: Array.from({ length: 7 }, (_, i) => ({ date: shiftDate(i - 6), revenue: [3, 5, 4, 6, 5, 8, 7][i] })),
+      events: [], shift: null, openOrders: 0, lowStock: [], onShift: [] };
+
+    async function showLock(msg = '') {
+      token = null;
+      store?.removeItem(KEY);
+      es?.close(); es = null;
+      document.body.classList.add('locked');
+      $('lock').classList.remove('hidden');
+      $('lockMsg').textContent = msg;
+      $('pin').value = '';
+      // QR-kod faqat kompyuterda (telefonda o'zi telefon)
+      const phone = matchMedia('(max-width: 700px)').matches;
+      $('qrPart').classList.toggle('hidden', phone);
+      $('lockClose').classList.toggle('hidden', !FROM_KASSA);
+      if (!phone) {
+        try {
+          const r = await fetch('/api/owner-link').then((x) => (x.ok ? x.json() : null));
+          if (r?.qrSvg) { $('qr').innerHTML = r.qrSvg; $('qrUrl').textContent = r.url; } else $('qrPart').classList.add('hidden');
+        } catch { $('qrPart').classList.add('hidden'); }
+      }
+      setTimeout(() => $('pin').focus(), 50);
+    }
+
+    function unlock(t) {
+      token = t;
+      if (!FROM_KASSA) store?.setItem(KEY, t);
+      document.body.classList.remove('locked');
+      $('lock').classList.add('hidden');
+      // Kassada nimadir bo'lsa — darhol yangilanadi
+      es = listen({ order: reload, shift: reload }, t);
+      load();
+    }
+
+    $('pinForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pin = $('pin').value.trim();
+      if (pin.length < 4) { $('lockMsg').textContent = 'Введите PIN-код'; return; }
       try {
-        render(await api('GET', `/owner/summary?date=${date}`));
+        const r = await api('POST', '/auth/login', { pin });
+        if (r.user.role !== 'admin') {
+          api('POST', '/auth/logout', undefined, { token: r.token }).catch(() => {});
+          $('lockMsg').textContent = 'Этот PIN не владельца';
+          $('pin').value = '';
+          return;
+        }
+        unlock(r.token);
+      } catch (err) { $('lockMsg').textContent = err.message; $('pin').value = ''; }
+    });
+    $('lockClose').addEventListener('click', () => {
+      window.close();
+      setTimeout(() => { location.href = '/kassa'; }, 300); // brauzer yopishga ruxsat bermasa — kassaga qaytamiz
+    });
+
+    async function load() {
+      if (!token) return;
+      try {
+        render(await api('GET', `/owner/summary?date=${date}`, undefined, { token }));
         $('live').classList.remove('off');
         $('liveText').textContent = `Обновлено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
-      } catch {
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) return showLock('Войдите снова');
         $('live').classList.add('off');
         $('liveText').textContent = 'Нет связи';
       }
     }
     const reload = debounce(load, 800);
 
-    await requireLogin(['admin']);
     document.querySelectorAll('#days button').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.d === 'pick') { $('pick').showPicker?.(); $('pick').click(); return; }
       date = shiftDate(Number(b.dataset.d));
@@ -208,12 +311,14 @@
       document.querySelectorAll('#days button').forEach((x) => x.classList.toggle('on', x.dataset.d === 'pick'));
       load();
     });
-    $('outBtn').addEventListener('click', logout);
-    // Kassada nimadir bo'lsa — darhol yangilanadi; baribir har daqiqada ham
-    listen({ order: reload, shift: reload });
+    $('outBtn').addEventListener('click', () => {
+      if (token) api('POST', '/auth/logout', undefined, { token }).catch(() => {});
+      showLock();
+    });
     setInterval(load, 60000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-    load();
+    render(EMPTY);
+    if (token) unlock(token); else showLock();
   </script>
 </body>
 </html>

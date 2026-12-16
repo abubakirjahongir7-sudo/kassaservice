@@ -833,18 +833,6 @@ function showDone({ order, fiscal }) {
   });
 }
 
-async function ownerLinkDialog(e) {
-  e.preventDefault();
-  let r;
-  try { r = await fetch('/api/owner-link').then((x) => x.json()); } catch { return window.open('/owner', '_blank'); }
-  modal(`<h2>Приложение владельца</h2>
-    <div class="center muted">Наведите камеру телефона на QR-код. Телефон должен быть в той же Wi-Fi сети, что и касса.</div>
-    <div class="qr">${r.qrSvg}</div>
-    <div class="center"><b>${esc(r.url)}</b></div>
-    <div class="center muted" style="margin-top:8px">Войдите PIN-кодом администратора, затем в браузере «Добавить на главный экран» — появится значок Kassapro.</div>
-    <div class="actions"><a class="btn" href="/owner" target="_blank">Открыть здесь</a><button class="btn primary" data-close>Готово</button></div>`);
-}
-
 // Chegirma, bonus va yetkazish qatorlari (kassa va oplata oynasi uchun)
 function sumRows() {
   const q = state.quote;
@@ -1182,8 +1170,6 @@ async function init() {
     $('#adminLink').classList.remove('hidden');
     $('#ownerLink').classList.remove('hidden');
   }
-  // Haqiqiy kassada: telefon bilan skanerlash uchun QR-kod (demoda sahifa shu yerning o'zida ochiladi)
-  if (window.__DEMO_SESSION__ === undefined) $('#ownerLink').addEventListener('click', ownerLinkDialog);
 
   const [settings, menu, payConfig] = await Promise.all([
     api('GET', '/settings'), api('GET', '/menu'), api('GET', '/payments/config'),

@@ -50,7 +50,7 @@ const todayStr = () => now().slice(0, 10);
  * @param {object} [opts.backup] { run(), list() } — zaxira nusxa (faqat serverda)
  * @param {object} [opts.images] { save(name, bytes), remove(name) } — taom rasmlari (faqat serverda)
  */
-export function createApi({ db, sbpOptions, log = console, backup = null, images = null, fetchImpl } = {}) {
+export function createApi({ db, sbpOptions, log = console, backup = null, images = null, fetchImpl, ownerUrl = null } = {}) {
   const bus = new EventBus();
 
   // Sozlamalar o'zgarganda uskuna drayverlari qaytadan yaratiladi.
@@ -400,6 +400,11 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
   route('GET', '/reports/export', 'admin', (req) => {
     const { kind, from, to } = req.query;
     return raw(reports.exportCsv(kind, from, to), 'text/csv; charset=utf-8', `kassapro-${kind}-${from}-${to}.csv`);
+  });
+  // Serverda bu manzilni app.js beradi (Wi-Fi IP bilan); bu yerda — faqat demo uchun
+  route('GET', '/owner-link', 'public', async () => {
+    if (!ownerUrl) throw new AppError(404, 'Нет адреса');
+    return { url: ownerUrl, qrSvg: await QRCode.toString(ownerUrl, { type: 'svg', margin: 1 }) };
   });
   // Egasining telefon ilovasi (/owner): bitta so'rovda kun bo'yicha hamma narsa
   route('GET', '/owner/summary', 'admin', (req) => {
