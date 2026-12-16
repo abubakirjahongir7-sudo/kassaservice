@@ -16,11 +16,13 @@
   #frames { flex: 1; position: relative; }
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #f4f5f7; }
   .hidden { display: none; }
+  header.locked { display: none; }
+  header .out { background: transparent; border: 1px solid #3a3f47; }
   #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #6b7280; }
 </style>
 </head>
 <body>
-  <header>
+  <header class="locked">
     <b>Kassa<span style="color:#e5383b">pro</span></b>
     <button data-tab="kassa" class="on">Касса</button>
     <button data-tab="kitchen">Кухня<span class="badge hidden" id="kbadge"></span></button>
@@ -30,6 +32,7 @@
     <button data-tab="courier">Курьер</button>
     <button data-tab="site">Сайт (заказ)</button>
     <span class="hint" id="hint"></span>
+    <button class="out" id="outBtn">Выход</button>
   </header>
   <div id="frames"><div id="loading">Yuklanmoqda…</div></div>
 <script>
@@ -58,7 +61,7 @@ const HINTS = {
   await window.KassaDemoReady;
   document.getElementById('loading').remove();
   const demo = window.KassaDemo;
-  const ROLE = { kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', courier: 'courier', site: null };
+  const ROLE = { login: null, kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', courier: 'courier', site: null };
   const frames = {};
   for (const [name, html] of Object.entries(PAGES)) {
     const role = ROLE[name];
@@ -66,13 +69,14 @@ const HINTS = {
     const f = document.createElement('iframe');
     f.srcdoc = html.replace('/*DEMO_SESSION*/', () => `window.__DEMO_SESSION__=${session};`);
     f.title = name;
-    f.style.visibility = name === 'kassa' ? 'visible' : 'hidden';
+    f.style.visibility = name === 'login' ? 'visible' : 'hidden';
     document.getElementById('frames').append(f);
     frames[name] = f;
   }
   // Ichki oynalardan kelgan API so'rovlari
   window.addEventListener('message', async (e) => {
     const m = e.data;
+    if (m?.__kassa === 1 && m.type === 'login') return unlock(m.role);
     if (!m || m.__kassa !== 1 || m.type !== 'req') return;
     const r = m.req;
     const out = await demo.handle({
@@ -91,8 +95,17 @@ const HINTS = {
     document.getElementById('hint').textContent = HINTS[name];
     if (name === 'kitchen') document.getElementById('kbadge').classList.add('hidden');
   };
-  document.querySelectorAll('header button').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
-  show('kassa');
+  document.querySelectorAll('header button[data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+  // Avval PIN-kod ekrani; to'g'ri PIN kiritilgach — o'sha xodimning ekrani
+  const START = { admin: 'admin', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
+  function unlock(role) {
+    document.querySelector('header').classList.remove('locked');
+    show(START[role] ?? 'kassa');
+  }
+  document.getElementById('outBtn').addEventListener('click', () => {
+    document.querySelector('header').classList.add('locked');
+    for (const [n, f] of Object.entries(frames)) f.style.visibility = n === 'login' ? 'visible' : 'hidden';
+  });
   // Oshxonaga yangi buyurtma tushsa — tugmada belgi
   demo.bus.subscribe((type, o) => {
     if (type !== 'order' || o.status !== 'new' || frames.kitchen.style.visibility === 'visible') return;
