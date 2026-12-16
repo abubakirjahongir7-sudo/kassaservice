@@ -11,35 +11,38 @@ const MENU = [
   ['Десерты', 'bar', [['Пахлава', 180, 2], ['Чизкейк', 260, 2]]],
 ];
 
-export async function seedDemo(call, admin, { history = true, db = null } = {}) {
+// menu: false — taomlar, modifikatorlar, texkartalar va sotuvlar tarixisiz (menyuni foydalanuvchi o'zi to'ldiradi)
+export async function seedDemo(call, admin, { history = true, db = null, menu = true } = {}) {
   await call('PATCH', '/settings', {
-    company_name: 'Кафе «Восток»', delivery_fee: '15000', site_orders: '1', kitchen_printer: 'mock',
+    company_name: 'Моё кафе', delivery_fee: '15000', site_orders: '1', kitchen_printer: 'mock',
   }, admin);
 
-  // Modifikator guruhlari
   const g = {};
-  const group = async (key, name, min, max, mods) => {
-    g[key] = (await call('POST', '/modifier-groups', { name, min, max }, admin)).id;
-    g[key + 'Mods'] = [];
-    for (const [n, rub] of mods) g[key + 'Mods'].push((await call('POST', '/modifiers', { groupId: g[key], name: n, price: rub * 100 }, admin)).id);
-  };
-  await group('size', 'Размер', 1, 1, [['Стандарт', 0], ['Большая', 100]]);
-  await group('sauce', 'Соус', 0, 2, [['Чесночный', 0], ['Острый', 0], ['Сырный', 40]]);
-  await group('extra', 'Добавки', 0, 3, [['Сыр', 60], ['Халапеньо', 40], ['Двойное мясо', 150]]);
-  await group('milk', 'Молоко', 0, 1, [['Обычное', 0], ['Овсяное', 60], ['Без лактозы', 40]]);
-  await group('drink', 'Напиток к комбо', 1, 1, [['Кола 0,5', 0], ['Айран', 0], ['Морс', 0]]);
-
   const products = {};
-  let sort = 0;
-  for (const [cat, station, items] of MENU) {
-    const c = await call('POST', '/categories', { name: cat, sort: ++sort }, admin);
-    for (const [name, rub, cook, kind] of items) {
-      const modifierGroupIds = kind === 'shav' ? [g.size, g.sauce, g.extra] : kind === 'combo' ? [g.drink, g.sauce] : kind === 'coffee' ? [g.milk] : [];
-      const p = await call('POST', '/products', {
-        name, price: rub * 100, categoryId: c.id, station, cookMinutes: cook, modifierGroupIds,
-        vat: station === 'bar' ? 'none' : 'none', barcode: name === 'Кола 0,5' ? '4600000000017' : undefined,
-      }, admin);
-      products[name] = p.id;
+  if (menu) {
+    // Modifikator guruhlari
+    const group = async (key, name, min, max, mods) => {
+      g[key] = (await call('POST', '/modifier-groups', { name, min, max }, admin)).id;
+      g[key + 'Mods'] = [];
+      for (const [n, rub] of mods) g[key + 'Mods'].push((await call('POST', '/modifiers', { groupId: g[key], name: n, price: rub * 100 }, admin)).id);
+    };
+    await group('size', 'Размер', 1, 1, [['Стандарт', 0], ['Большая', 100]]);
+    await group('sauce', 'Соус', 0, 2, [['Чесночный', 0], ['Острый', 0], ['Сырный', 40]]);
+    await group('extra', 'Добавки', 0, 3, [['Сыр', 60], ['Халапеньо', 40], ['Двойное мясо', 150]]);
+    await group('milk', 'Молоко', 0, 1, [['Обычное', 0], ['Овсяное', 60], ['Без лактозы', 40]]);
+    await group('drink', 'Напиток к комбо', 1, 1, [['Кола 0,5', 0], ['Айран', 0], ['Морс', 0]]);
+
+    let sort = 0;
+    for (const [cat, station, items] of MENU) {
+      const c = await call('POST', '/categories', { name: cat, sort: ++sort }, admin);
+      for (const [name, rub, cook, kind] of items) {
+        const modifierGroupIds = kind === 'shav' ? [g.size, g.sauce, g.extra] : kind === 'combo' ? [g.drink, g.sauce] : kind === 'coffee' ? [g.milk] : [];
+        const p = await call('POST', '/products', {
+          name, price: rub * 100, categoryId: c.id, station, cookMinutes: cook, modifierGroupIds,
+          vat: station === 'bar' ? 'none' : 'none', barcode: name === 'Кола 0,5' ? '4600000000017' : undefined,
+        }, admin);
+        products[name] = p.id;
+      }
     }
   }
 
@@ -66,26 +69,28 @@ export async function seedDemo(call, admin, { history = true, db = null } = {}) 
       return { ingredientId: ing[k], qty, sum: Math.round(qty * ing[k + ':cost']) };
     }),
   }, admin);
-  const recipe = (kind, id, lines) => call('PUT', `/recipes/${kind}/${id}`, { lines: lines.map(([n, qty]) => ({ ingredientId: ing[n], qty })) }, admin);
-  for (const n of ['Шаверма классика', 'Шаверма сырная', 'Шаверма острая']) await recipe('product', products[n], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03]]);
-  await recipe('product', products['Шаверма сырная'], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03], ['Сыр', 0.04]]);
-  await recipe('product', products['Шаверма с говядиной'], [['Говядина', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03]]);
-  await recipe('product', products['Шаверма в пите'], [['Курица (филе)', 0.13], ['Пита', 1], ['Овощи (микс)', 0.06]]);
-  await recipe('product', products['Картофель фри'], [['Картофель фри (зам.)', 0.15]]);
-  await recipe('product', products['Плов'], [['Рис', 0.12], ['Говядина', 0.08]]);
-  await recipe('product', products['Кола 0,5'], [['Кола 0,5 (бут.)', 1]]);
-  await recipe('product', products['Кофе латте'], [['Кофе (зерно)', 0.018], ['Молоко', 0.2]]);
-  await recipe('product', products['Капучино'], [['Кофе (зерно)', 0.018], ['Молоко', 0.15]]);
-  await recipe('product', products['Комбо: шаверма + фри + напиток'], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Картофель фри (зам.)', 0.1]]);
-  await recipe('modifier', g.extraMods[0], [['Сыр', 0.03]]);
-  await recipe('modifier', g.extraMods[2], [['Курица (филе)', 0.1]]);
-  await recipe('modifier', g.drinkMods[0], [['Кола 0,5 (бут.)', 1]]);
+  if (menu) {
+    const recipe = (kind, id, lines) => call('PUT', `/recipes/${kind}/${id}`, { lines: lines.map(([n, qty]) => ({ ingredientId: ing[n], qty })) }, admin);
+    for (const n of ['Шаверма классика', 'Шаверма сырная', 'Шаверма острая']) await recipe('product', products[n], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03]]);
+    await recipe('product', products['Шаверма сырная'], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03], ['Сыр', 0.04]]);
+    await recipe('product', products['Шаверма с говядиной'], [['Говядина', 0.15], ['Лаваш', 1], ['Овощи (микс)', 0.08], ['Соус чесночный', 0.03]]);
+    await recipe('product', products['Шаверма в пите'], [['Курица (филе)', 0.13], ['Пита', 1], ['Овощи (микс)', 0.06]]);
+    await recipe('product', products['Картофель фри'], [['Картофель фри (зам.)', 0.15]]);
+    await recipe('product', products['Плов'], [['Рис', 0.12], ['Говядина', 0.08]]);
+    await recipe('product', products['Кола 0,5'], [['Кола 0,5 (бут.)', 1]]);
+    await recipe('product', products['Кофе латте'], [['Кофе (зерно)', 0.018], ['Молоко', 0.2]]);
+    await recipe('product', products['Капучино'], [['Кофе (зерно)', 0.018], ['Молоко', 0.15]]);
+    await recipe('product', products['Комбо: шаверма + фри + напиток'], [['Курица (филе)', 0.15], ['Лаваш', 1], ['Картофель фри (зам.)', 0.1]]);
+    await recipe('modifier', g.extraMods[0], [['Сыр', 0.03]]);
+    await recipe('modifier', g.extraMods[2], [['Курица (филе)', 0.1]]);
+    await recipe('modifier', g.drinkMods[0], [['Кола 0,5 (бут.)', 1]]);
+  }
 
   // Chegirmalar
   await call('POST', '/discounts', { name: 'Сотрудникам', kind: 'percent', value: 30, mode: 'manual' }, admin);
   await call('POST', '/discounts', { name: 'Студентам', kind: 'percent', value: 10, mode: 'manual' }, admin);
   await call('POST', '/discounts', { name: 'Счастливые часы', kind: 'percent', value: 15, mode: 'auto', days: '12345', timeFrom: '15:00', timeTo: '17:00' }, admin);
-  await call('POST', '/discounts', { name: 'Промокод на 100 ₽', kind: 'amount', value: 10000, mode: 'promo', promoCode: 'VOSTOK', minTotal: 50000 }, admin);
+  await call('POST', '/discounts', { name: 'Промокод на 100 ₽', kind: 'amount', value: 10000, mode: 'promo', promoCode: 'PROMO100', minTotal: 50000 }, admin);
 
   // Xodimlar va mijozlar
   await call('POST', '/users', { name: 'Анна (кассир)', role: 'cashier', pin: '1111', hourlyRate: 25000 }, admin);
@@ -95,7 +100,7 @@ export async function seedDemo(call, admin, { history = true, db = null } = {}) 
     await call('POST', '/customers', { phone, name }, admin);
   }
 
-  if (history && db) seedHistory(db);
+  if (menu && history && db) seedHistory(db);
   return { products };
 }
 

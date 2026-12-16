@@ -51,6 +51,14 @@
     return new Response(JSON.stringify(out.body), { status: out.status, headers: { 'Content-Type': 'application/json' } });
   };
 
+  // "/kitchen", "/admin" kabi havolalar: demoda tashqi oyna kerakli ekranni ochadi
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="/"]');
+    if (!a || e.defaultPrevented) return;
+    e.preventDefault();
+    window.parent.postMessage({ __kassa: 1, type: 'nav', path: new URL(a.getAttribute('href'), 'http://demo.local').pathname }, '*');
+  });
+
   window.EventSource = class {
     constructor() {
       this.handlers = {};

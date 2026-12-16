@@ -8,10 +8,18 @@
   <style>
     body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
     .pos { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
-    .menu-side { display: flex; flex-direction: column; min-height: 0; }
-    .cats { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--panel); }
-    .cats button { border: 1px solid var(--line); background: #fff; padding: 10px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; white-space: nowrap; }
-    .cats button.on { background: var(--text); color: #fff; border-color: var(--text); }
+    /* Taomlar tomoni: kirish ekranidagi kabi moviy-to'q ko'k fon */
+    .menu-side {
+      display: flex; flex-direction: column; min-height: 0;
+      background: radial-gradient(120% 90% at 0% 100%, #8fe3d8 0%, #3ccfc8 18%, #00b8bd 34%, rgba(0, 150, 170, 0) 68%),
+                  linear-gradient(200deg, #00213f 0%, #002e4f 30%, #00566f 58%, #008b98 82%, #00b3b8 100%);
+    }
+    .menu-side .empty { color: #e6fbf8; grid-column: 1 / -1; font-size: 17px; }
+    .cats { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; }
+    .cats:empty { display: none; }
+    .cats button { border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .14); color: #fff; padding: 10px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+    .cats button:hover { background: rgba(255, 255, 255, .24); }
+    .cats button.on { background: #fff; color: #00213f; border-color: #fff; }
     .grid { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
     .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-height: 96px; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); }
     .tile:hover { border-color: var(--accent); }
@@ -71,7 +79,8 @@
     .me-prod:hover { border-color: var(--accent); }
     .me-prod span.num { color: var(--muted); }
     .me-prod.off { opacity: .6; }
-    .search { display: flex; gap: 8px; padding: 10px 16px 0; background: var(--panel); }
+    .search { display: flex; gap: 8px; padding: 14px 16px 2px; }
+    .search input { border-color: transparent; box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
     .search input { flex: 1; }
     .tile.stop { opacity: .45; background: #f3f3f3; cursor: not-allowed; }
     .tile .stopmark { color: var(--danger); font-size: 12px; font-weight: 700; }
@@ -173,7 +182,11 @@
         <button class="mm-tile" id="xBtn"><b>X-отчёт</b><span>Отчёт без закрытия смены</span></button>
         <button class="mm-tile" id="menuEditBtn"><b>Меню</b><span>Категории, блюда и цены</span></button>
         <button class="mm-tile" id="shiftBtn"><b>…</b><span></span></button>
+        <a class="mm-tile" id="kitchenLink" href="/kitchen" target="_blank"><b>Кухня</b><span>Экран повара: заказы на готовку</span></a>
+        <a class="mm-tile" id="courierLink" href="/courier" target="_blank"><b>Курьер</b><span>Экран курьера: доставки</span></a>
+        <a class="mm-tile" id="siteLink" href="/order" target="_blank"><b>Сайт (заказ)</b><span>Онлайн-заказ для гостей</span></a>
         <a class="mm-tile hidden" id="adminLink" href="/admin"><b>Админ-панель</b><span>Меню, отчёты, сотрудники</span></a>
+        <button class="mm-tile" id="supportTile"><b>Техподдержка</b><span>Телефон, Telegram, WhatsApp</span></button>
         <button class="mm-tile" id="logoutBtn"><b>Выход</b><span>Сменить кассира</span></button>
       </div>
     </div>

@@ -7,33 +7,17 @@
 <style>
   html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f5f7; color: #1c1f24; }
   body { display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #1c1f24; color: #fff; flex-wrap: wrap; }
-  header b { margin-right: 8px; }
-  header button { border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; background: #2f343c; color: #fff; }
-  header button.on { background: #1f6feb; }
-  header .hint { margin-left: auto; font-size: 13px; color: #b6bcc5; }
-  .badge { background: #ffcc00; color: #000; border-radius: 999px; padding: 2px 8px; font-size: 12px; margin-left: 6px; }
+  /* Boshqa ekrandan asosiy ekranga qaytish tugmasi (demo uchun) */
+  #backBtn { position: fixed; left: 14px; bottom: 14px; z-index: 10; border: 0; border-radius: 999px; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; background: rgba(0, 33, 63, .88); color: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+  #backBtn:hover { background: #00213f; }
   #frames { flex: 1; position: relative; }
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #f4f5f7; }
   .hidden { display: none; }
-  header.locked { display: none; }
-  header .out { background: transparent; border: 1px solid #3a3f47; }
   #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #6b7280; }
 </style>
 </head>
 <body>
-  <header class="locked">
-    <b>Kassa<span style="color:#e5383b">pro</span></b>
-    <button data-tab="kassa" class="on">Касса</button>
-    <button data-tab="kitchen">Кухня<span class="badge hidden" id="kbadge"></span></button>
-    <button data-tab="admin">Админ-панель</button>
-    <button data-tab="display">Экран гостя</button>
-    <button data-tab="board">ТВ: заказы</button>
-    <button data-tab="courier">Курьер</button>
-    <button data-tab="site">Сайт (заказ)</button>
-    <span class="hint" id="hint"></span>
-    <button class="out" id="outBtn">Выход</button>
-  </header>
+  <button id="backBtn" class="hidden"></button>
   <div id="frames"><div id="loading">Yuklanmoqda…</div></div>
 <script>
 const PAYLOAD = /*PAYLOAD*/;
@@ -43,15 +27,6 @@ async function gunzip(b64) {
   const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
-const HINTS = {
-  kassa: "Avval «Открыть смену». Stol, yetkazish, chegirma, mijoz bonusi — tepadagi tugmalarda. Promokod: VOSTOK",
-  kitchen: "Kassa va saytdan kelgan buyurtmalar shu yerga tushadi (Кухня / Бар bo'yicha)",
-  admin: "Ombor, texkarta, chegirmalar, mijozlar, hisobotlar (Excel), xodimlar maoshi",
-  display: "Ikkinchi monitor: kassada savatga qo'shilgan narsa mijozga ko'rinadi",
-  board: "Televizor: «Готовится / Готово». Oshxonada «Готово» bosilsa, raqam katta bo'lib chiqadi",
-  courier: "Kassada «Доставка» buyurtmasiga kuryer biriktirilsa, shu yerda chiqadi",
-  site: "Mijoz o'zi buyurtma beradi — kassa va oshxonaga tushadi",
-};
 </script>
 <script>
 (async () => {
@@ -89,29 +64,27 @@ const HINTS = {
   demo.bus.subscribe((event, data) => {
     for (const f of Object.values(frames)) f.contentWindow?.postMessage({ __kassa: 1, type: 'event', event, data }, '*');
   });
+  // Ekranlar orasida o'tish: kassa bosh menyusidagi havolalar orqali
+  const START = { admin: 'admin', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
+  const TITLE = { kassa: 'кассе', admin: 'админ-панели', kitchen: 'кухне', courier: 'курьеру' };
+  const PATH = { '/': 'login', '/kassa': 'kassa', '/kitchen': 'kitchen', '/admin': 'admin', '/display': 'display', '/board': 'board', '/courier': 'courier', '/order': 'site' };
+  let home = 'kassa';
+  const back = document.getElementById('backBtn');
   const show = (name) => {
     for (const [n, f] of Object.entries(frames)) f.style.visibility = n === name ? 'visible' : 'hidden';
-    document.querySelectorAll('header button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-    document.getElementById('hint').textContent = HINTS[name];
-    if (name === 'kitchen') document.getElementById('kbadge').classList.add('hidden');
+    back.textContent = `← Вернуться к ${TITLE[home]}`;
+    back.classList.toggle('hidden', name === home || name === 'login');
   };
-  document.querySelectorAll('header button[data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
-  // Avval PIN-kod ekrani; to'g'ri PIN kiritilgach — o'sha xodimning ekrani
-  const START = { admin: 'admin', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
+  back.addEventListener('click', () => show(home));
   function unlock(role) {
-    document.querySelector('header').classList.remove('locked');
-    show(START[role] ?? 'kassa');
+    home = START[role] ?? 'kassa';
+    show(home);
   }
-  document.getElementById('outBtn').addEventListener('click', () => {
-    document.querySelector('header').classList.add('locked');
-    for (const [n, f] of Object.entries(frames)) f.style.visibility = n === 'login' ? 'visible' : 'hidden';
-  });
-  // Oshxonaga yangi buyurtma tushsa — tugmada belgi
-  demo.bus.subscribe((type, o) => {
-    if (type !== 'order' || o.status !== 'new' || frames.kitchen.style.visibility === 'visible') return;
-    const b = document.getElementById('kbadge');
-    b.textContent = 'новый';
-    b.classList.remove('hidden');
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (m?.__kassa !== 1) return;
+    if (m.type === 'logout') show('login');
+    if (m.type === 'nav' && PATH[m.path]) show(PATH[m.path]);
   });
 })().catch((e) => { document.getElementById('loading').textContent = 'Xato: ' + e.message; });
 </script>

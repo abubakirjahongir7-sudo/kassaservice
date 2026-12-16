@@ -88,6 +88,8 @@ export async function requireLogin(roles) {
 }
 
 export async function logout() {
+  // Serversiz demo: har bir ekranning sessiyasi doimiy, shuning uchun faqat kirish ekraniga qaytamiz
+  if (window.__DEMO_SESSION__ !== undefined) { window.parent.postMessage({ __kassa: 1, type: 'logout' }, '*'); return; }
   try { await api('POST', '/auth/logout'); } catch { /* baribir chiqamiz */ }
   session.clear();
   location.href = '/';

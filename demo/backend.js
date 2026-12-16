@@ -49,9 +49,9 @@ export async function createDemoBackend({ wasmBinary }) {
     return out.body;
   };
 
-  // Boshlang'ich ma'lumotlar: kafe menyusi, stollar, ombor, chegirmalar, xodimlar va 2 haftalik tarix
+  // Boshlang'ich ma'lumotlar: stollar, ombor, chegirmalar, xodimlar. Menyu bo'sh — taomlarni foydalanuvchi o'zi qo'shadi
   const admin = (await call('POST', '/auth/login', { pin: '1234' })).token;
-  await seedDemo(call, admin, { db });
+  await seedDemo(call, admin, { db, menu: false });
 
   const tokens = {
     admin,
