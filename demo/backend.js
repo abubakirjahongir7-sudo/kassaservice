@@ -50,7 +50,7 @@ export async function createDemoBackend({ wasmBinary }) {
     remove(name) { pics.delete(name); },
     url: (name) => pics.get(name) ?? null,
   };
-  const api = createApi({ db, images, ownerUrl: 'https://abubakirjahongir7-sudo.github.io/kassaservice/', sbpOptions: { autoPayMs: 4000 }, log: { info() {}, error: console.error } });
+  const api = createApi({ db, images, ownerUrl: 'https://abubakirjahongir7-sudo.github.io/kassaservice/#owner', sbpOptions: { autoPayMs: 4000 }, log: { info() {}, error: console.error } });
 
   const call = async (method, path, body, token) => {
     const out = await api.handle({
