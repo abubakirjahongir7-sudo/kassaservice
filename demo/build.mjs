@@ -59,6 +59,7 @@ const pages = {
   admin: await page('admin.html'),
   display: await page('display.html'),
   board: await page('board.html'),
+  owner: await page('owner.html'),
   courier: await page('courier.html'),
   site: await page('order.html'),
 };

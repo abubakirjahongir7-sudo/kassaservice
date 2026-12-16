@@ -36,7 +36,7 @@ async function gunzip(b64) {
   await window.KassaDemoReady;
   document.getElementById('loading').remove();
   const demo = window.KassaDemo;
-  const ROLE = { login: null, kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', courier: 'courier', site: null };
+  const ROLE = { login: null, kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', owner: 'admin', courier: 'courier', site: null };
   const frames = {};
   const makeFrame = (name, role = ROLE[name]) => {
     const session = role ? JSON.stringify({ token: demo.tokens[role], user: demo.users[role] }) : '{}';
@@ -68,7 +68,7 @@ async function gunzip(b64) {
   // Ekranlar orasida o'tish: kassa bosh menyusidagi havolalar orqali
   const START = { admin: 'kassa', cashier: 'kassa', kitchen: 'kitchen', courier: 'courier' };
   const TITLE = { kassa: 'кассе', admin: 'админ-панели', kitchen: 'кухне', courier: 'курьеру' };
-  const PATH = { '/': 'login', '/kassa': 'kassa', '/kitchen': 'kitchen', '/admin': 'admin', '/display': 'display', '/board': 'board', '/courier': 'courier', '/order': 'site' };
+  const PATH = { '/': 'login', '/kassa': 'kassa', '/kitchen': 'kitchen', '/admin': 'admin', '/display': 'display', '/board': 'board', '/courier': 'courier', '/order': 'site', '/owner': 'owner' };
   let home = 'kassa';
   const back = document.getElementById('backBtn');
   const show = (name) => {

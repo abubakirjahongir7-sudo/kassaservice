@@ -141,7 +141,40 @@ export function createReports(db) {
   }
   const rub = (k) => ((k ?? 0) / 100).toFixed(2).replace('.', ',');
 
+  // Egasi uchun kun voqealari: bekor qilish, qaytarish, chegirma, kassadan pul olish, smena ochish/yopish
+  function events(date) {
+    checkDate(date, 'день');
+    const out = [];
+    const who = 'LEFT JOIN users u ON u.id = o.cashier_id';
+    for (const r of db.prepare(
+      `SELECT o.number, o.subtotal, o.cancelled_at AS at, o.cancel_reason AS reason, u.name AS user FROM orders o ${who}
+       WHERE o.status = 'cancelled' AND substr(o.cancelled_at, 1, 10) = ?`,
+    ).all(date)) out.push({ kind: 'cancel', at: r.at, number: r.number, amount: r.subtotal, reason: r.reason, user: r.user });
+    for (const r of db.prepare(
+      `SELECT o.number, o.total, o.refunded_at AS at, o.refund_reason AS reason, u.name AS user FROM orders o ${who}
+       WHERE o.payment_status = 'refunded' AND substr(o.refunded_at, 1, 10) = ?`,
+    ).all(date)) out.push({ kind: 'refund', at: r.at, number: r.number, amount: r.total, reason: r.reason, user: r.user });
+    for (const r of db.prepare(
+      `SELECT o.number, o.discount_total, o.discount_name, o.paid_at AS at, u.name AS user FROM orders o ${who}
+       WHERE o.payment_status IN ('paid','refunded') AND o.discount_total > 0 AND substr(o.paid_at, 1, 10) = ?`,
+    ).all(date)) out.push({ kind: 'discount', at: r.at, number: r.number, amount: r.discount_total, reason: r.discount_name, user: r.user });
+    for (const r of db.prepare(
+      `SELECT c.kind, c.amount, c.comment, c.created_at AS at, u.name AS user FROM cash_ops c LEFT JOIN users u ON u.id = c.user_id
+       WHERE substr(c.created_at, 1, 10) = ?`,
+    ).all(date)) out.push({ kind: r.kind === 'out' ? 'cash_out' : 'cash_in', at: r.at, amount: r.amount, reason: r.comment, user: r.user });
+    for (const r of db.prepare(
+      `SELECT s.number, s.opened_at, s.closed_at, uo.name AS opener, uc.name AS closer FROM shifts s
+       LEFT JOIN users uo ON uo.id = s.opened_by LEFT JOIN users uc ON uc.id = s.closed_by
+       WHERE substr(s.opened_at, 1, 10) = ? OR substr(s.closed_at, 1, 10) = ?`,
+    ).all(date, date)) {
+      if (r.opened_at.startsWith(date)) out.push({ kind: 'shift_open', at: r.opened_at, number: r.number, user: r.opener });
+      if (r.closed_at?.startsWith(date)) out.push({ kind: 'shift_close', at: r.closed_at, number: r.number, user: r.closer });
+    }
+    return out.sort((a, b) => (a.at < b.at ? 1 : -1));
+  }
+
   return {
+    events,
     daily: (date) => range(checkDate(date, 'день'), date),
     monthly(month) {
       if (typeof month !== 'string' || !MONTH_RE.test(month)) throw badRequest('Неверный месяц');

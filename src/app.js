@@ -8,6 +8,8 @@ import { sseStream } from './events.js';
 import { createApi } from './api.js';
 import { createBackup } from './backup.js';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+import QRCode from 'qrcode';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -46,6 +48,14 @@ export function createApp({ dbFile = 'data/kassa.db', sbpOptions, log = console,
       return res.status(err instanceof AppError ? err.status : 500).json({ error: err.message });
     }
     sseStream(api.bus, res);
+  });
+
+  // Egasining telefoni uchun havola va QR-kod (kafe Wi-Fi tarmog'idagi manzil)
+  app.get('/api/owner-link', async (req, res) => {
+    const ips = Object.values(networkInterfaces()).flat().filter((n) => n?.family === 'IPv4' && !n.internal).map((n) => n.address);
+    const urls = ips.map((ip) => `http://${ip}:${req.socket.localPort}/owner`);
+    const url = urls[0] ?? `${req.protocol}://${req.get('host')}/owner`;
+    res.json({ url, urls, qrSvg: await QRCode.toString(url, { type: 'svg', margin: 1 }) });
   });
 
   app.use('/api', async (req, res) => {

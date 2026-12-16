@@ -401,6 +401,25 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     const { kind, from, to } = req.query;
     return raw(reports.exportCsv(kind, from, to), 'text/csv; charset=utf-8', `kassapro-${kind}-${from}-${to}.csv`);
   });
+  // Egasining telefon ilovasi (/owner): bitta so'rovda kun bo'yicha hamma narsa
+  route('GET', '/owner/summary', 'admin', (req) => {
+    const date = req.query.date || now().slice(0, 10);
+    const d = new Date(`${date}T12:00:00`);
+    const shift = (n) => { const x = new Date(d); x.setDate(x.getDate() + n); return now(x).slice(0, 10); };
+    const day = reports.daily(date);
+    return {
+      date,
+      day: { revenue: day.revenue, ordersCount: day.ordersCount, averageCheck: day.averageCheck, discounts: day.discounts,
+        byMethod: day.byMethod, refunds: day.refunds, cancelled: day.cancelled, products: day.products.slice(0, 5), byCashier: day.byCashier },
+      prevRevenue: reports.daily(shift(-1)).revenue,
+      week: reports.range(shift(-6), date).days.map((x) => ({ date: x.date, revenue: x.revenue })),
+      events: reports.events(date),
+      shift: shifts.currentView(),
+      openOrders: orders.open().length,
+      lowStock: stock.list({}).filter((i) => i.low).map((i) => i.name),
+      onShift: staff.onShiftNow(),
+    };
+  });
   route('GET', '/reports/payroll', 'admin', (req) => staff.payroll(req.query.from, req.query.to));
   route('GET', '/expenses', 'admin', (req) => expenses.list(req.query));
   route('GET', '/expenses/categories', 'admin', () => expenses.categories());

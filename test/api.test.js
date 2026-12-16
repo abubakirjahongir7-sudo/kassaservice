@@ -312,3 +312,17 @@ test('TV ekrani: tayyorlanayotgan va tayyor buyurtmalar', async () => {
   assert.ok(!b.ready.some((x) => x.id === o.id));
   assert.equal((await call('GET', '/api/board')).status, 401);
 });
+
+test('Egasi ilovasi: kunlik xulosa va muhim voqealar', async () => {
+  const open = await call('POST', '/api/orders', { token: cashier, body: { items: [{ productId: shaverma.id, qty: 1 }], payLater: true } });
+  await call('POST', `/api/orders/${open.data.order.id}/cancel`, { token: admin, body: { reason: 'гость ушёл' } });
+  const r = await call('GET', '/api/owner/summary', { token: admin });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.date, today());
+  assert.ok(r.data.day.revenue > 0);
+  assert.equal(r.data.week.length, 7);
+  assert.ok(r.data.events.some((e) => e.kind === 'cancel' && e.number === open.data.order.number && e.reason === 'гость ушёл'));
+  assert.equal((await call('GET', '/api/owner/summary', { token: cashier })).status, 403);
+  const link = await call('GET', '/api/owner-link');
+  assert.ok(link.data.url.endsWith('/owner') && link.data.qrSvg.includes('<svg'));
+});

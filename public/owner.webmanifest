@@ -1,0 +1,13 @@
+{
+  "name": "Kassapro — владелец",
+  "short_name": "Kassapro",
+  "start_url": "/owner",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#00213f",
+  "theme_color": "#00213f",
+  "icons": [
+    { "src": "/icons/kassapro-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/kassapro-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

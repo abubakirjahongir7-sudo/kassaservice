@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#00213f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kassapro">
+  <link rel="manifest" href="/owner.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/kassapro-192.png">
+  <link rel="icon" href="/icons/kassapro-192.png">
+  <title>Kassapro — владелец</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    /* Egasi uchun telefon ilovasi: kunlik tushum, muhim voqealar, smena */
+    html, body { background: #eef2f5; }
+    body { min-height: 100%; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+    .hero {
+      color: #fff; padding: calc(14px + env(safe-area-inset-top)) 18px 22px;
+      background: radial-gradient(120% 120% at 0% 100%, #3ccfc8 0%, #00a6ad 30%, rgba(0, 150, 170, 0) 70%),
+                  linear-gradient(200deg, #00213f 0%, #00405f 45%, #00808e 100%);
+      border-radius: 0 0 26px 26px;
+    }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .logo { font-size: 20px; font-weight: 800; letter-spacing: -.3px; }
+    .logo .pro { color: #ff5a5d; }
+    .live { font-size: 12px; color: #cdeff0; display: flex; align-items: center; gap: 6px; }
+    .live i { width: 8px; height: 8px; border-radius: 50%; background: #3fdc7c; display: inline-block; }
+    .live.off i { background: #ff5a5d; }
+    .days { display: flex; gap: 6px; margin-top: 16px; }
+    .days button { flex: 1; min-height: 40px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .12); color: #fff; border-radius: 999px; font-weight: 700; cursor: pointer; }
+    .days button.on { background: #fff; color: #00213f; border-color: #fff; }
+    .rev { margin-top: 18px; }
+    .rev .label { color: #cdeff0; font-size: 14px; }
+    .rev .sum { font-size: 44px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .rev .cmp { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .16); }
+    .rev .cmp.up { color: #9dffc4; }
+    .rev .cmp.down { color: #ffc2c3; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+    .kpi { background: rgba(255, 255, 255, .12); border-radius: 14px; padding: 10px 12px; }
+    .kpi b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+    .kpi span { font-size: 12px; color: #cdeff0; }
+    main { padding: 0 14px; max-width: 640px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 18px; padding: 16px; margin-top: 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); border: 0; }
+    .card h3 { font-size: 16px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .card h3 .muted { font-weight: 500; font-size: 13px; }
+    .row2 { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; }
+    .row2 + .row2 { border-top: 1px solid #f0f2f5; }
+    .pillx { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; padding: 6px 12px; border-radius: 999px; }
+    .pillx.ok { background: #e7f5ec; color: #1a7f37; }
+    .pillx.no { background: #fdecec; color: #c62828; }
+    .meth { display: grid; gap: 10px; }
+    .meth .top { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+    .track { height: 10px; background: #eef1f4; border-radius: 99px; overflow: hidden; }
+    .track i { display: block; height: 100%; border-radius: 99px; }
+    .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; height: 130px; }
+    .week .col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+    .week .b { width: 100%; max-width: 34px; background: #9fd9da; border-radius: 6px 6px 3px 3px; min-height: 3px; }
+    .week .col.cur .b { background: #00808e; }
+    .week .d { font-size: 11px; color: #6b7280; }
+    .ev { display: flex; gap: 12px; padding: 10px 0; align-items: flex-start; }
+    .ev + .ev { border-top: 1px solid #f0f2f5; }
+    .ev .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+    .ev .ic.bad { background: #fdecec; color: #c62828; }
+    .ev .ic.warn { background: #fff4d6; color: #9a6700; }
+    .ev .ic.info { background: #eef1f4; color: #4b5563; }
+    .ev .t { flex: 1; min-width: 0; }
+    .ev .t b { display: block; font-size: 15px; }
+    .ev .t span { font-size: 13px; color: #6b7280; overflow-wrap: anywhere; }
+    .ev .amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ev .amt.bad { color: #c62828; }
+    .empty { color: #6b7280; font-size: 14px; padding: 4px 0; }
+    .foot { display: flex; justify-content: center; margin-top: 18px; }
+    .foot .btn { min-height: 44px; }
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <div class="bar">
+      <span class="logo">Kassa<span class="pro">pro</span></span>
+      <span class="live" id="live"><i></i><span id="liveText">Онлайн</span></span>
+    </div>
+    <div class="days" id="days">
+      <button data-d="0" class="on">Сегодня</button>
+      <button data-d="-1">Вчера</button>
+      <button data-d="pick">Дата…</button>
+      <input type="date" id="pick" class="hidden">
+    </div>
+    <div class="rev">
+      <div class="label" id="revLabel">Выручка за сегодня</div>
+      <div class="sum" id="rev">—</div>
+      <span class="cmp hidden" id="cmp"></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b id="kCnt">—</b><span>заказов</span></div>
+      <div class="kpi"><b id="kAvg">—</b><span>средний чек</span></div>
+      <div class="kpi"><b id="kDisc">—</b><span>скидки</span></div>
+    </div>
+  </div>
+
+  <main>
+    <div class="card" id="shiftCard"></div>
+    <div class="card"><h3>Важное за день <span class="muted" id="evCount"></span></h3><div id="events"></div></div>
+    <div class="card"><h3>Оплаты</h3><div class="meth" id="methods"></div></div>
+    <div class="card"><h3>Последние 7 дней</h3><div class="week" id="week"></div></div>
+    <div class="card"><h3>Топ блюд</h3><div id="top"></div></div>
+    <div class="card"><h3>Кассиры</h3><div id="cashiers"></div></div>
+    <div class="card hidden" id="stockCard"><h3>Заканчивается на складе</h3><div id="stock"></div></div>
+    <div class="foot"><button class="btn" id="outBtn">Выйти</button></div>
+  </main>
+
+  <script type="module">
+    import { api, money, esc, requireLogin, listen, logout, todayStr, time, debounce } from '/js/common.js';
+
+    const $ = (id) => document.getElementById(id);
+    let date = todayStr();
+    const shiftDate = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return todayStr(d); };
+    const DOW = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    const EV = {
+      cancel: { ic: '✕', cls: 'bad', title: (e) => `Отмена заказа №${e.number}` },
+      refund: { ic: '↩', cls: 'bad', title: (e) => `Возврат заказа №${e.number}` },
+      discount: { ic: '%', cls: 'warn', title: (e) => `Скидка, заказ №${e.number}` },
+      cash_out: { ic: '−', cls: 'warn', title: () => 'Изъятие из кассы' },
+      cash_in: { ic: '+', cls: 'info', title: () => 'Внесение в кассу' },
+      shift_open: { ic: '▶', cls: 'info', title: (e) => `Смена №${e.number} открыта` },
+      shift_close: { ic: '■', cls: 'info', title: (e) => `Смена №${e.number} закрыта` },
+    };
+    const METH = [['cash', 'Наличные', '#1a7f37'], ['card', 'Карта', '#1f6feb'], ['sbp', 'QR (СБП)', '#00808e'], ['yandex', 'Яндекс', '#e0a800']];
+
+    function render(s) {
+      const today = s.date === todayStr();
+      $('revLabel').textContent = today ? 'Выручка за сегодня' : `Выручка за ${s.date.split('-').reverse().join('.')}`;
+      $('rev').textContent = money(s.day.revenue);
+      const prev = s.prevRevenue;
+      if (prev > 0) {
+        const p = Math.round(((s.day.revenue - prev) / prev) * 100);
+        $('cmp').textContent = `${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}% к предыдущему дню`;
+        $('cmp').className = `cmp ${p >= 0 ? 'up' : 'down'}`;
+      } else $('cmp').className = 'cmp hidden';
+      $('kCnt').textContent = s.day.ordersCount;
+      $('kAvg').textContent = money(s.day.averageCheck);
+      $('kDisc').textContent = money(s.day.discounts);
+
+      const sh = s.shift;
+      $('shiftCard').innerHTML = sh
+        ? `<h3>Смена №${sh.number}<span class="pillx ${sh.overdue ? 'no' : 'ok'}">${sh.overdue ? 'больше 24 ч' : 'открыта'}</span></h3>
+           <div class="row2"><span class="muted">Открыл</span><b>${esc(sh.openedBy ?? '—')}, ${time(sh.openedAt)}</b></div>
+           <div class="row2"><span class="muted">Наличных в кассе</span><b class="num">${money(sh.cashInDrawer)}</b></div>
+           <div class="row2"><span class="muted">Неоплаченных заказов</span><b>${s.openOrders}</b></div>
+           <div class="row2"><span class="muted">На работе</span><b style="text-align:right">${s.onShift.map((u) => esc(u.name)).join(', ') || '—'}</b></div>`
+        : `<h3>Смена<span class="pillx no">закрыта</span></h3><div class="empty">Касса сейчас не работает</div>`;
+
+      $('evCount').textContent = s.events.length ? `${s.events.length}` : '';
+      $('events').innerHTML = s.events.length ? s.events.map((e) => {
+        const k = EV[e.kind];
+        const sub = [time(e.at), e.user, e.reason].filter(Boolean).map(esc).join(' · ');
+        return `<div class="ev"><div class="ic ${k.cls}">${k.ic}</div>
+          <div class="t"><b>${esc(k.title(e))}</b><span>${sub}</span></div>
+          ${e.amount ? `<div class="amt ${k.cls === 'bad' ? 'bad' : ''}">${money(e.amount)}</div>` : ''}</div>`;
+      }).join('') : '<div class="empty">Отмен, возвратов и скидок не было</div>';
+
+      const paid = METH.reduce((a, [k]) => a + (s.day.byMethod[k] ?? 0), 0);
+      $('methods').innerHTML = METH.filter(([k]) => s.day.byMethod[k] || k !== 'yandex').map(([k, name, color]) => {
+        const v = s.day.byMethod[k] ?? 0;
+        const pct = paid ? Math.round((v / paid) * 100) : 0;
+        return `<div><div class="top"><span>${name}</span><b class="num">${money(v)} <span class="muted" style="font-weight:500">${pct}%</span></b></div>
+          <div class="track"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+      }).join('');
+
+      const max = Math.max(1, ...s.week.map((d) => d.revenue));
+      $('week').innerHTML = s.week.map((d) => `<div class="col ${d.date === s.date ? 'cur' : ''}" title="${money(d.revenue)}">
+        <div class="b" style="height:${Math.round((d.revenue / max) * 100)}%"></div>
+        <span class="d">${DOW[new Date(`${d.date}T12:00:00`).getDay()]}</span></div>`).join('');
+
+      $('top').innerHTML = s.day.products.length
+        ? s.day.products.map((p) => `<div class="row2"><span>${esc(p.name)} <span class="muted">× ${p.qty}</span></span><b class="num">${money(p.sum)}</b></div>`).join('')
+        : '<div class="empty">Продаж пока нет</div>';
+      $('cashiers').innerHTML = s.day.byCashier.length
+        ? s.day.byCashier.map((c) => `<div class="row2"><span>${esc(c.name)} <span class="muted">· ${c.count} зак.</span></span><b class="num">${money(c.sum)}</b></div>`).join('')
+        : '<div class="empty">—</div>';
+      $('stockCard').classList.toggle('hidden', !s.lowStock.length);
+      $('stock').innerHTML = s.lowStock.map((n) => `<div class="row2"><span>${esc(n)}</span></div>`).join('');
+    }
+
+    async function load() {
+      try {
+        render(await api('GET', `/owner/summary?date=${date}`));
+        $('live').classList.remove('off');
+        $('liveText').textContent = `Обновлено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+      } catch {
+        $('live').classList.add('off');
+        $('liveText').textContent = 'Нет связи';
+      }
+    }
+    const reload = debounce(load, 800);
+
+    await requireLogin(['admin']);
+    document.querySelectorAll('#days button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.d === 'pick') { $('pick').showPicker?.(); $('pick').click(); return; }
+      date = shiftDate(Number(b.dataset.d));
+      document.querySelectorAll('#days button').forEach((x) => x.classList.toggle('on', x === b));
+      load();
+    }));
+    $('pick').addEventListener('change', () => {
+      if (!$('pick').value) return;
+      date = $('pick').value;
+      document.querySelectorAll('#days button').forEach((x) => x.classList.toggle('on', x.dataset.d === 'pick'));
+      load();
+    });
+    $('outBtn').addEventListener('click', logout);
+    // Kassada nimadir bo'lsa — darhol yangilanadi; baribir har daqiqada ham
+    listen({ order: reload, shift: reload });
+    setInterval(load, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+    load();
+  </script>
+</body>
+</html>
