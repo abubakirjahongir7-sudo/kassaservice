@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#121417">
+  <meta name="theme-color" content="#00213f">
   <title>Kassapro — вход</title>
   <link rel="stylesheet" href="/css/style.css">
   <style>
     html, body { height: 100%; }
     body { margin: 0; background: #121417; color: #fff; overflow: hidden; -webkit-tap-highlight-color: transparent; user-select: none; }
-    .screen { height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; }
+    .screen { height: 100%; display: grid; grid-template-columns: 1fr minmax(360px, 32%); }
 
     /* Chap tomon: brend, soat, zavedeniye nomi */
     .brand-side {
       position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
       padding: 48px 56px;
-      background: radial-gradient(1200px 700px at -10% 110%, rgba(229, 56, 59, .35), transparent 60%),
-                  radial-gradient(900px 600px at 110% -10%, rgba(31, 111, 235, .22), transparent 60%),
-                  linear-gradient(160deg, #1a1d22 0%, #121417 100%);
+      /* moviy-to'q ko'k gradient: pastki chapda yorqin, yuqori o'ngda to'q */
+      background: radial-gradient(120% 90% at 0% 100%, #8fe3d8 0%, #3ccfc8 18%, #00b8bd 34%, rgba(0, 150, 170, 0) 68%),
+                  linear-gradient(200deg, #00213f 0%, #002e4f 30%, #00566f 58%, #008b98 82%, #00b3b8 100%);
     }
     .brand-side::after {
       content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
-      background-image: radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px); background-size: 22px 22px;
+      background-image: radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px); background-size: 22px 22px;
     }
     .logo { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
     .logo-mark {
@@ -32,28 +32,28 @@
     .logo .pro { color: #ff4d50; }
     .clock { position: relative; z-index: 1; }
     .clock .time { font-size: clamp(64px, 9vw, 128px); font-weight: 800; letter-spacing: -3px; line-height: 1; font-variant-numeric: tabular-nums; }
-    .clock .date { margin-top: 12px; font-size: 20px; color: #aab1ba; text-transform: capitalize; }
-    .place { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: #cfd4da; font-size: 17px; }
-    .place .dot { width: 9px; height: 9px; border-radius: 50%; background: #3fdc7c; box-shadow: 0 0 0 4px rgba(63, 220, 124, .18); }
+    .clock .date { margin-top: 12px; font-size: 20px; color: #cdeff0; text-transform: capitalize; }
+    .place { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: #e6fbf8; font-size: 17px; }
+    .place .dot { width: 10px; height: 10px; border-radius: 50%; background: #3fdc7c; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85); }
     .place.off .dot { background: #e5383b; box-shadow: 0 0 0 4px rgba(229, 56, 59, .18); }
 
     /* O'ng tomon: PIN */
-    .pin-side { display: flex; align-items: center; justify-content: center; padding: 32px; background: #f6f7f9; color: #1c1f24; }
-    .pin-card { width: 100%; max-width: 360px; text-align: center; }
-    .pin-card h1 { font-size: 26px; font-weight: 800; letter-spacing: -.3px; }
+    .pin-side { display: flex; align-items: center; justify-content: center; padding: 28px 24px; background: #f6f7f9; color: #1c1f24; }
+    .pin-card { width: 100%; max-width: 300px; text-align: center; }
+    .pin-card h1 { font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
     .pin-card .sub { margin-top: 6px; color: #6b7280; }
-    .dots { height: 22px; margin: 34px 0 30px; display: flex; justify-content: center; gap: 16px; }
-    .dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #c9ced6; transition: transform .12s, background .12s, border-color .12s; }
+    .dots { height: 18px; margin: 26px 0 24px; display: flex; justify-content: center; gap: 16px; }
+    .dots span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #c9ced6; transition: transform .12s, background .12s, border-color .12s; }
     .dots span.on { background: #1c1f24; border-color: #1c1f24; transform: scale(1.12); }
     .dots.err span { border-color: #e5383b; background: #e5383b; }
     .dots.ok span { border-color: #1a7f37; background: #1a7f37; }
     .dots.err { animation: shake .4s; }
     @keyframes shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
 
-    .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; justify-items: center; }
+    .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; justify-items: center; }
     .key {
-      width: 84px; height: 84px; border-radius: 50%; border: 0; cursor: pointer;
-      background: #fff; color: #1c1f24; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums;
+      width: 70px; height: 70px; border-radius: 50%; border: 0; cursor: pointer;
+      background: #fff; color: #1c1f24; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums;
       box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 4px 14px rgba(0, 0, 0, .06);
       transition: transform .08s, background .12s, box-shadow .12s; display: grid; place-items: center;
     }
@@ -61,7 +61,7 @@
     .key:active, .key.hit { transform: scale(.92); background: #e8ebef; }
     .key.ghost { background: transparent; box-shadow: none; color: #6b7280; }
     .key.ghost:hover { background: #eceef1; }
-    .key svg { width: 28px; height: 28px; }
+    .key svg { width: 24px; height: 24px; }
     .key.go { background: linear-gradient(145deg, #ff5a5d, #d42326); color: #fff; box-shadow: 0 8px 22px rgba(229, 56, 59, .35); }
     .key.go:disabled { background: #e3e6ea; color: #a0a7b1; box-shadow: none; cursor: default; }
     .msg { min-height: 24px; margin-top: 22px; font-weight: 600; color: #c62828; }
@@ -75,7 +75,7 @@
       .logo { font-size: 22px; }
       .logo-mark { width: 38px; height: 38px; border-radius: 11px; }
     }
-    @media (max-height: 640px) { .key { width: 68px; height: 68px; font-size: 24px; } .dots { margin: 20px 0; } .pad { gap: 12px; } }
+    @media (max-height: 640px) { .key { width: 60px; height: 60px; font-size: 22px; } .dots { margin: 20px 0; } .pad { gap: 12px; } }
   </style>
 </head>
 <body>
