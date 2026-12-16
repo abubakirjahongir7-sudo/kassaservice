@@ -38,7 +38,19 @@ export async function createDemoBackend({ wasmBinary }) {
   const db = new BrowserDb(SQL);
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
-  const api = createApi({ db, sbpOptions: { autoPayMs: 4000 }, log: { info() {}, error: console.error } });
+  // Demoda taom rasmlari brauzer xotirasida saqlanadi (fayl serveri yo'q)
+  const pics = new Map();
+  const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const images = {
+    save(name, bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      pics.set(name, `data:${MIME[name.split('.').pop()]};base64,${btoa(bin)}`);
+    },
+    remove(name) { pics.delete(name); },
+    url: (name) => pics.get(name) ?? null,
+  };
+  const api = createApi({ db, images, sbpOptions: { autoPayMs: 4000 }, log: { info() {}, error: console.error } });
 
   const call = async (method, path, body, token) => {
     const out = await api.handle({

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/css/style.css">
   <style>
     body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    .pos { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+    .pos { flex: 1; display: grid; grid-template-columns: 1fr 420px; min-height: 0; }
     /* Taomlar tomoni: kirish ekranidagi kabi moviy-to'q ko'k fon */
     .menu-side {
       display: flex; flex-direction: column; min-height: 0;
@@ -20,12 +20,13 @@
     .cats button { border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .14); color: #fff; padding: 10px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; white-space: nowrap; }
     .cats button:hover { background: rgba(255, 255, 255, .24); }
     .cats button.on { background: #fff; color: #00213f; border-color: #fff; }
-    .grid { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
-    .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-height: 96px; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); }
+    .grid { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; align-content: start; }
+    .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-height: 84px; position: relative; overflow: hidden; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); }
     .tile:hover { border-color: var(--accent); }
     .tile:active { transform: scale(.98); }
     .tile .name { font-weight: 600; line-height: 1.25; }
     .tile .price { color: var(--muted); margin-top: 8px; }
+    .tile .pic { margin: -12px -12px 8px; height: 84px; background: #eef1f4 center/cover no-repeat; }
     .cart { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
     .cart-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
     .lines { flex: 1; overflow-y: auto; }
@@ -35,8 +36,17 @@
     .line .sum { text-align: right; font-weight: 600; }
     .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
     .cart-foot { padding: 14px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-    .total { display: flex; justify-content: space-between; font-size: 24px; font-weight: 700; }
-    .pay { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .total { display: flex; justify-content: space-between; align-items: baseline; font-size: 22px; font-weight: 700; }
+    .total .num { font-size: 36px; letter-spacing: -.5px; }
+    .paybtn { width: 100%; min-height: 68px; font-size: 24px; font-weight: 800; border-radius: 14px; }
+    /* Oplata oynasi */
+    .pm-sum { text-align: center; margin: 4px 0 14px; }
+    .pm-sum .num { font-size: 44px; font-weight: 800; letter-spacing: -1px; }
+    .pm-rows .sumrow { padding: 2px 0; }
+    .pm-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .pm-extra .btn { white-space: normal; padding: 9px 6px; }
+    .pm-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .pm-methods .btn { min-height: 76px; font-size: 21px; font-weight: 800; border-radius: 14px; }
     .closed-overlay { position: absolute; inset: 0; background: rgba(244, 245, 247, .92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 5; }
     .menu-side { position: relative; }
     .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
@@ -89,6 +99,7 @@
     .line.old { background: #fafbfc; }
     .line .x { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 16px; padding: 0 4px; }
     .ctx { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+    .ctx:not(:has(.btn:not(.hidden))) { display: none; }
     .ctx .btn { flex: 1; }
     .sumrow { display: flex; justify-content: space-between; color: var(--muted); }
     .sumrow.disc { color: var(--ok); }
@@ -118,7 +129,6 @@
       <button data-type="hall">В зале</button>
       <button data-type="delivery">Доставка</button>
     </div>
-    <button class="btn" id="openOrdersBtn">Открытые <span class="badge-n hidden" id="openCount">0</span></button>
     <span class="spacer"></span>
     <span class="muted" id="userName"></span>
     <button class="burger" id="menuBtn" aria-label="Главное меню">
@@ -139,24 +149,15 @@
     <div class="cart">
       <div class="cart-head"><h3 id="cartTitle">Новый заказ</h3><button class="btn small" id="clearBtn">Очистить</button></div>
       <div class="ctx">
-        <button class="btn small" id="custBtn">👤 Гость</button>
-        <button class="btn small" id="discBtn">％ Скидка</button>
-        <button class="btn small hidden" id="rcptBtn">🧾 Эл. чек</button>
         <button class="btn small hidden" id="tableBtn">Стол</button>
         <button class="btn small hidden" id="delivBtn">Адрес</button>
       </div>
       <div class="lines" id="lines"></div>
       <div class="cart-foot">
-        <input class="input" id="comment" placeholder="Комментарий для кухни (необязательно)" maxlength="300">
         <div id="sums"></div>
         <div class="total"><span>Итого</span><span class="num" id="total">0 ₽</span></div>
         <div class="acts" id="orderActs"></div>
-        <div class="pay">
-          <button class="btn ok big" data-pay="cash">Наличные</button>
-          <button class="btn primary big" data-pay="card">Карта</button>
-          <button class="btn primary big" data-pay="sbp">QR</button>
-        </div>
-        <button class="btn" id="mixedBtn">Смешанная оплата</button>
+        <button class="btn ok paybtn" id="payBtn">Оплатить</button>
       </div>
     </div>
   </div>
@@ -170,6 +171,7 @@
     <div class="mm-body">
       <div class="mm-info card" id="mmInfo"></div>
       <div class="mm-grid">
+        <button class="mm-tile" id="openOrdersBtn"><b>Открытые заказы <span class="badge-n hidden" id="openCount">0</span></b><span>Неоплаченные: столы, доставка</span></button>
         <button class="mm-tile" id="ordersBtn"><b>Заказы смены</b><span>Все заказы, чек, возврат</span></button>
         <button class="mm-tile" id="tablesTile"><b>Столы</b><span>План зала, открытые счета</span></button>
         <button class="mm-tile" id="deliveryTile"><b>Доставка</b><span>Курьеры и статусы, онлайн-заказы</span></button>
@@ -186,7 +188,6 @@
         <a class="mm-tile" id="courierLink" href="/courier" target="_blank"><b>Курьер</b><span>Экран курьера: доставки</span></a>
         <a class="mm-tile" id="siteLink" href="/order" target="_blank"><b>Сайт (заказ)</b><span>Онлайн-заказ для гостей</span></a>
         <a class="mm-tile hidden" id="adminLink" href="/admin"><b>Админ-панель</b><span>Меню, отчёты, сотрудники</span></a>
-        <button class="mm-tile" id="supportTile"><b>Техподдержка</b><span>Телефон, Telegram, WhatsApp</span></button>
         <button class="mm-tile" id="logoutBtn"><b>Выход</b><span>Сменить кассира</span></button>
       </div>
     </div>

@@ -6,7 +6,6 @@ import {
 } from '/js/common.js';
 import { openMenuEditor } from '/js/kassa-menu.js';
 import { normalizeMark, looksLikeMark, gtinMatches, markGtin } from '/js/marking.js';
-import { openSupport } from '/js/support.js';
 
 const state = {
   user: null,
@@ -56,6 +55,7 @@ function renderGrid() {
   const list = state.menu.products.filter((p) => (q ? p.name.toLowerCase().includes(q) || p.barcode === q : state.cat === null || p.categoryId === state.cat));
   $('#grid').innerHTML = list.length
     ? list.map((p) => `<button class="tile ${p.stop ? 'stop' : ''}" data-id="${p.id}">
+        ${p.image ? `<span class="pic" style="background-image:url('${esc(p.image)}')"></span>` : ''}
         <span class="name">${esc(p.name)}</span>
         ${p.modifierGroupIds.length ? '<span class="mods">+ выбор</span>' : ''}
         <span class="price num">${p.stop ? '<span class="stopmark">СТОП</span>' : money(p.price)}</span></button>`).join('')
@@ -218,7 +218,6 @@ function resetOrder() {
   state.guests = null;
   state.quote = null;
   if (state.orderType === 'hall') setType('takeaway', { silent: true });
-  $('#comment').value = '';
   cartChanged();
 }
 
@@ -247,30 +246,15 @@ function renderCart() {
   $$('[data-plus]').forEach((b) => b.addEventListener('click', () => changeQty(b.dataset.plus, 1)));
   $$('[data-rm]').forEach((b) => b.addEventListener('click', () => removeOldItem(Number(b.dataset.rm))));
 
-  // Kontekst tugmalari
-  $('#custBtn').textContent = state.customer ? `👤 ${state.customer.name || state.customer.phone} · ${Math.floor(state.customer.bonus / 100)} б.` : '👤 Гость';
-  $('#custBtn').classList.toggle('primary', Boolean(state.customer));
-  $('#rcptBtn').classList.toggle('hidden', state.settings.receipt_send !== '1');
-  $('#rcptBtn').textContent = state.receiptContact ? `🧾 ${state.receiptContact}` : '🧾 Эл. чек';
-  $('#rcptBtn').classList.toggle('primary', Boolean(state.receiptContact));
-  $('#discBtn').textContent = state.discount ? `％ ${state.discount.name}` : state.promoCode ? `％ ${state.promoCode}` : '％ Скидка';
-  $('#discBtn').classList.toggle('primary', Boolean(state.discount || state.promoCode));
+  // Kontekst tugmalari (stol / manzil). Mijoz, chegirma va elektron chek — oplata oynasida
   $('#tableBtn').classList.toggle('hidden', state.orderType !== 'hall' || Boolean(o));
   $('#tableBtn').textContent = state.table ? `Стол: ${state.table.name}${state.guests ? ` · ${state.guests} гост.` : ''}` : 'Выбрать стол';
   $('#delivBtn').classList.toggle('hidden', state.orderType !== 'delivery' || Boolean(o));
   $('#delivBtn').textContent = state.delivery ? `📍 ${state.delivery.address}` : 'Адрес доставки';
 
   // Summalar
-  const q = state.quote;
-  const rows = [];
-  if (q && (q.discountTotal || q.bonusUsed || q.deliveryFee)) {
-    rows.push(`<div class="sumrow"><span>Сумма</span><span class="num">${money(q.subtotal)}</span></div>`);
-    if (q.discountTotal) rows.push(`<div class="sumrow disc"><span>Скидка: ${esc(q.discount?.name ?? '')}</span><span class="num">−${money(q.discountTotal)}</span></div>`);
-    if (q.bonusUsed) rows.push(`<div class="sumrow disc"><span>Бонусами</span><span class="num">−${money(q.bonusUsed)}</span></div>`);
-    if (q.deliveryFee) rows.push(`<div class="sumrow"><span>Доставка</span><span class="num">${money(q.deliveryFee)}</span></div>`);
-  }
-  $('#sums').innerHTML = rows.join('');
-  const shown = o && state.cart.length ? o.subtotal + o.deliveryFee + cartSubtotal() : q ? q.total : cartSubtotal();
+  $('#sums').innerHTML = sumRows();
+  const shown = o && state.cart.length ? o.subtotal + o.deliveryFee + cartSubtotal() : state.quote ? state.quote.total : cartSubtotal();
   $('#total').textContent = money(shown);
 
   // Harakatlar
@@ -292,8 +276,7 @@ function renderCart() {
   $('#leaveBtn')?.addEventListener('click', resetOrder);
 
   const canPay = state.shift && !state.busy && (o ? state.cart.length === 0 : state.cart.length > 0) && payTotal() > 0;
-  $$('[data-pay]').forEach((b) => { b.disabled = !canPay; });
-  $('#mixedBtn').disabled = !canPay;
+  $('#payBtn').disabled = !canPay;
   $('#clearBtn').textContent = o ? 'Новый' : 'Очистить';
 }
 
@@ -342,7 +325,7 @@ const itemsPayload = () => state.cart.map((l) => ({
 function newOrderBody() {
   return {
     items: itemsPayload(),
-    comment: $('#comment').value,
+    comment: '',
     orderType: state.orderType,
     tableId: state.table?.id,
     guests: state.guests ?? undefined,
@@ -458,7 +441,6 @@ async function loadOpenOrder(id) {
     state.orderType = o.orderType;
     $$('#typeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.type === o.orderType));
     state.table = o.tableId ? { id: o.tableId, name: o.tableName } : null;
-    $('#comment').value = '';
     cartChanged();
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -851,6 +833,52 @@ function showDone({ order, fiscal }) {
   });
 }
 
+// Chegirma, bonus va yetkazish qatorlari (kassa va oplata oynasi uchun)
+function sumRows() {
+  const q = state.quote;
+  if (!q || !(q.discountTotal || q.bonusUsed || q.deliveryFee)) return '';
+  const rows = [`<div class="sumrow"><span>Сумма</span><span class="num">${money(q.subtotal)}</span></div>`];
+  if (q.discountTotal) rows.push(`<div class="sumrow disc"><span>Скидка: ${esc(q.discount?.name ?? '')}</span><span class="num">−${money(q.discountTotal)}</span></div>`);
+  if (q.bonusUsed) rows.push(`<div class="sumrow disc"><span>Бонусами</span><span class="num">−${money(q.bonusUsed)}</span></div>`);
+  if (q.deliveryFee) rows.push(`<div class="sumrow"><span>Доставка</span><span class="num">${money(q.deliveryFee)}</span></div>`);
+  return rows.join('');
+}
+
+// «Оплатить»: alohida oyna — usul tanlash, chegirma, mijoz (bonus), elektron chek
+function payDialog() {
+  if ($('#payBtn').disabled) return;
+  const o = state.openOrder;
+  const extra = [];
+  if (!o) {
+    extra.push(`<button class="btn ${state.customer ? 'primary' : ''}" data-x="cust">${state.customer ? `👤 ${esc(state.customer.name || state.customer.phone)} · ${Math.floor(state.customer.bonus / 100)} б.` : '👤 Гость / бонусы'}</button>`);
+    extra.push(`<button class="btn ${state.discount || state.promoCode ? 'primary' : ''}" data-x="disc">${state.discount ? `％ ${esc(state.discount.name)}` : state.promoCode ? `％ ${esc(state.promoCode)}` : '％ Скидка'}</button>`);
+  }
+  if (state.settings.receipt_send === '1') extra.push(`<button class="btn ${state.receiptContact ? 'primary' : ''}" data-x="rcpt">${state.receiptContact ? `🧾 ${esc(state.receiptContact)}` : '🧾 Эл. чек'}</button>`);
+  const m = modal(`<h2>Оплата</h2>
+    <div class="pm-rows">${o ? '' : sumRows()}</div>
+    <div class="pm-sum"><div class="muted">К оплате</div><div class="num">${money(payTotal())}</div></div>
+    ${extra.length ? `<div class="pm-extra">${extra.join('')}</div>` : ''}
+    <div class="pm-methods">
+      <button class="btn ok" data-m="cash">Наличные</button>
+      <button class="btn primary" data-m="card">Карта</button>
+      <button class="btn primary" data-m="sbp">QR (СБП)</button>
+      <button class="btn" data-m="mixed">Смешанная</button>
+    </div>
+    <div class="actions"><button class="btn" data-close>Отмена</button></div>`);
+  $$('[data-m]', m.el).forEach((b) => b.addEventListener('click', () => { m.close(); startPay(b.dataset.m); }));
+  const FN = { cust: () => customerDialog(), disc: discountDialog, rcpt: receiptDialog };
+  $$('[data-x]', m.el).forEach((b) => b.addEventListener('click', async () => {
+    m.close();
+    await FN[b.dataset.x]();
+    // Oyna yopilgach (summa qayta hisoblangach) — yana oplata oynasi
+    const wait = setInterval(() => {
+      if (document.querySelector('.modal-back')) return;
+      clearInterval(wait);
+      setTimeout(payDialog, 450);
+    }, 200);
+  }));
+}
+
 function startPay(kind) {
   if (!state.openOrder && !readyForNew()) return;
   ({ cash: payCash, card: payCard, sbp: paySbp, mixed: payMixed })[kind]();
@@ -1173,7 +1201,6 @@ async function init() {
   $('#menuEditBtn').addEventListener('click', () => openMenuEditor({ user: state.user, onChange: reloadMenu }));
   $('#clearBtn').addEventListener('click', resetOrder);
   $('#logoutBtn').addEventListener('click', logout);
-  $('#supportTile').addEventListener('click', openSupport);
   $('#ordersBtn').addEventListener('click', showOrders);
   $('#tablesTile').addEventListener('click', openTables);
   $('#deliveryTile').addEventListener('click', deliveryDialog);
@@ -1185,17 +1212,13 @@ async function init() {
   $('#shiftBtn').addEventListener('click', () => (state.shift ? closeShift() : openShiftDialog()));
   $('#openShiftBig').addEventListener('click', openShiftDialog);
   $('#openOrdersBtn').addEventListener('click', showOpenOrders);
-  $('#custBtn').addEventListener('click', () => customerDialog());
-  $('#rcptBtn').addEventListener('click', receiptDialog);
-  $('#discBtn').addEventListener('click', discountDialog);
   $('#tableBtn').addEventListener('click', openTables);
   $('#delivBtn').addEventListener('click', deliveryForm);
   $$('#typeSeg button').forEach((b) => b.addEventListener('click', () => {
     if (state.openOrder) return toast('Тип открытого заказа не меняется', 'error');
     setType(b.dataset.type);
   }));
-  $$('[data-pay]').forEach((b) => b.addEventListener('click', () => startPay(b.dataset.pay)));
-  $('#mixedBtn').addEventListener('click', () => startPay('mixed'));
+  $('#payBtn').addEventListener('click', payDialog);
   $('#search').addEventListener('input', (e) => { state.search = e.target.value; renderGrid(); });
   $('#search').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;

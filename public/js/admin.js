@@ -208,8 +208,18 @@ async function pageMenu() {
           <label class="field" style="flex:1">Категория<select class="input" id="c"><option value="">Без категории</option>
             ${categories.map((c) => `<option value="${c.id}" ${p?.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
+        <div class="row" style="align-items:center">
+          <div id="pv" style="width:72px;height:72px;border-radius:8px;background:#f0f2f5 center/cover no-repeat;${p?.image ? `background-image:url('${esc(p.image)}')` : ''}"></div>
+          <label class="field" style="flex:1">Фото (необязательно — видно на кассе)<input class="input" id="img" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          ${p?.image ? '<button class="btn small" type="button" id="imgDel">Удалить фото</button>' : ''}
+        </div>
+        ${p ? `<label><input type="checkbox" id="a" ${p.active ? 'checked' : ''}> В продаже (видно на кассе)</label>
+          <label><input type="checkbox" id="sp" ${p.stop ? 'checked' : ''}> Стоп-лист (временно закончилось)</label>` : ''}
+        <details class="more"><summary>Дополнительно — можно не заполнять</summary>
+        <div style="display:grid;gap:12px;margin-top:12px">
+        <div class="muted" style="font-size:13px">По умолчанию всё уже настроено: без НДС, заказ идёт на кухню. Меняйте, только если нужно.</div>
         <div class="row">
-          <label class="field" style="flex:1">НДС<select class="input" id="v">${Object.entries(VAT).map(([k, v]) => `<option value="${k}" ${(p?.vat ?? 'none') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field" style="flex:1">НДС (для чека)<select class="input" id="v">${Object.entries(VAT).map(([k, v]) => `<option value="${k}" ${(p?.vat ?? 'none') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="field" style="width:100px">Порядок<input class="input" id="s" type="number" value="${p?.sort ?? 0}"></label>
         </div>
         <div class="row">
@@ -221,20 +231,24 @@ async function pageMenu() {
           <label class="field" style="flex:1">Выход (вес / объём порции)<input class="input" id="ms" type="number" min="0" value="${p?.measure || ''}" placeholder="нужно для Яндекса"></label>
           <label class="field" style="width:110px">Ед.<select class="input" id="mu"><option value="г" ${(p?.measureUnit ?? 'г') === 'г' ? 'selected' : ''}>г</option><option value="мл" ${p?.measureUnit === 'мл' ? 'selected' : ''}>мл</option></select></label>
         </div>
-        <label class="field">Описание (состав — видно в Яндекс Еде)<textarea class="input" id="ds" rows="2" maxlength="500">${esc(p?.description ?? '')}</textarea></label>
-        <div class="row" style="align-items:center">
-          <div style="width:72px;height:72px;border-radius:8px;background:#f0f2f5 center/cover no-repeat;${p?.image ? `background-image:url('${p.image}')` : ''}"></div>
-          <label class="field" style="flex:1">Фото блюда (JPG/PNG)<input class="input" id="img" type="file" accept="image/jpeg,image/png,image/webp"></label>
-          ${p?.image ? '<label><input type="checkbox" id="imgDel"> убрать фото</label>' : ''}
-        </div>
-        <label><input type="checkbox" id="mk" ${p?.marked ? 'checked' : ''}> Маркированный товар («Честный знак»: вода, соки, пиво, молочка) — кассир сканирует код с каждой единицы</label>
-        <div><div class="muted" style="font-size:13px;margin-bottom:4px">Модификаторы (соусы, размер, добавки)</div>
-          ${modifierGroups.map((g) => `<label style="margin-right:12px"><input type="checkbox" data-mg="${g.id}" ${p?.modifierGroupIds.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">Групп нет — раздел «Модификаторы»</span>'}</div>
-        ${p ? `<label><input type="checkbox" id="a" ${p.active ? 'checked' : ''}> В продаже (видно на кассе)</label>
-          <label><input type="checkbox" id="sp" ${p.stop ? 'checked' : ''}> Стоп-лист (временно закончилось)</label>` : ''}
+        <label class="field">Описание (видно в Яндекс Еде)<textarea class="input" id="ds" rows="2" maxlength="500">${esc(p?.description ?? '')}</textarea></label>
+        <div><div class="muted" style="font-size:13px;margin-bottom:4px">Добавки к блюду (соус, размер, сыр…)</div>
+          ${modifierGroups.map((g) => `<label style="margin-right:12px"><input type="checkbox" data-mg="${g.id}" ${p?.modifierGroupIds.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">Пока нет — раздел «Добавки к блюдам»</span>'}</div>
+        <label><input type="checkbox" id="mk" ${p?.marked ? 'checked' : ''}> Маркированный товар («Честный знак»: вода, соки, молочка) — кассир сканирует код с каждой единицы</label>
+        </div></details>
       </div>
       <div class="actions">${p ? '<button class="btn danger" id="del" style="margin-right:auto">Удалить</button>' : ''}
         <button class="btn" data-close>Отмена</button><button class="btn primary" id="save">Сохранить</button></div>`);
+    let dropImg = false;
+    $('#imgDel', m.el)?.addEventListener('click', (e) => {
+      dropImg = true;
+      e.target.remove();
+      $('#pv', m.el).style.backgroundImage = '';
+    });
+    $('#img', m.el).addEventListener('change', () => {
+      const f = $('#img', m.el).files[0];
+      if (f) $('#pv', m.el).style.backgroundImage = `url('${URL.createObjectURL(f)}')`;
+    });
     $('#save', m.el).addEventListener('click', async () => {
       const price = toKopecks($('#pr', m.el).value);
       if (!Number.isInteger(price) || price < 0) return toast('Неверная цена', 'error');
@@ -252,7 +266,7 @@ async function pageMenu() {
         const saved = await (p ? api('PATCH', `/products/${p.id}`, body) : api('POST', '/products', body));
         const file = $('#img', m.el).files[0];
         if (file) await api('PUT', `/products/${saved.id}/image`, { dataUrl: await shrinkImage(file) });
-        else if ($('#imgDel', m.el)?.checked) await api('PUT', `/products/${saved.id}/image`, { dataUrl: null });
+        else if (dropImg) await api('PUT', `/products/${saved.id}/image`, { dataUrl: null });
         m.close(); pageMenu();
       } catch (e) { toast(e.message, 'error'); }
     });
@@ -527,7 +541,7 @@ async function pageSettings() {
         <label class="field" style="flex:1">Пречек (счёт гостю) печатать на<select class="input" id="prebill_printer">${opt('prebill_printer', { fiscal: 'Кассовом принтере', kitchen: 'Принтере кухни', none: 'Не печатать' })}</select></label>
       </div>
       <div class="muted">Кассир и его ИНН печатаются в чеке — ИНН указывается в разделе «Сотрудники».</div>
-      <label class="field">Разрешительный режим (вода, пиво, молочка)<select class="input" id="marking_lm">${opt('marking_lm', { 0: 'Выключен', 1: 'Проверять каждый код через локальный модуль ЧЗ' })}</select></label>
+      <label class="field">Разрешительный режим (вода, соки, молочка)<select class="input" id="marking_lm">${opt('marking_lm', { 0: 'Выключен', 1: 'Проверять каждый код через локальный модуль ЧЗ' })}</select></label>
       <div class="row">
         <label class="field" style="flex:2">Адрес ЛМ ЧЗ<input class="input" id="lm_url" value="${esc(s.lm_url)}"></label>
         <label class="field" style="flex:1">Логин<input class="input" id="lm_login" value="${esc(s.lm_login)}" autocomplete="off"></label>
