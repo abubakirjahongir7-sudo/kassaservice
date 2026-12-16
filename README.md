@@ -62,6 +62,12 @@ brauzerda «Добавить на главный экран» bosadi — telefon
 3. Kassa alohida oynada (Edge, to'liq ekran) ochiladi. Server qulasa — 3 soniyada o'zi qayta ishga tushadi.
 4. Yangilash: `windows\update.bat` (bazadan oldin nusxa oladi).
 
+**Mehmon ekrani ikkinchi monitorda:** kassa kompyuteriga ikkinchi monitor yoki televizor (HDMI) ulangan bo'lsa,
+kompyuter yonganda mehmon ekrani (`/display`) o'sha ekranda to'liq ekranda o'zi ochiladi (`windows\guest-screen.ps1`).
+Birinchi marta kassir PIN-kodini bir marta kiriting — keyin eslab qoladi (alohida Edge profili, kassadagi «Выход» unga ta'sir qilmaydi).
+Yopish: sichqonchani o'sha ekranga olib boring → Alt + F4. Ikkinchi monitor bo'lmasa — hech narsa ochilmaydi.
+O'chirish: `start.bat` boshiga `set GUEST_SCREEN=0`; mehmon ekrani o'rniga buyurtmalar ekrani kerak bo'lsa: `set GUEST_SCREEN=board`.
+
 **Birinchi kirish:** administrator PIN-kodi `1234`. Kirgan zahoti dastur yangi PIN qo'yishni talab qiladi.
 
 **Admin → Проверка оборудования** — hamma uskunalar holati bir joyda (kassa, terminal, SBP, printer, Yandex, Telegram, zaxira).
@@ -105,7 +111,7 @@ src/
   seed.js            namuna ma'lumotlar (demo va npm run seed)
   backup.js          kunlik zaxira nusxa
 public/js/marking.js Честный знак kodini tozalash (kassa va server uchun umumiy)
-windows/             install.bat, start.bat, update.bat, tunnel.bat
+windows/             install.bat, start.bat, guest-screen.ps1, update.bat, tunnel.bat
 docs/                mijoz uchun ro'yxat (uskunalar, shartnomalar, kalitlar)
 public/              ekranlar: kirish, kassa, oshxona, mijoz ekrani, kuryer, onlayn buyurtma, admin
 test/                avtomatik testlar
