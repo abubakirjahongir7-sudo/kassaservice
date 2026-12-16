@@ -77,6 +77,8 @@ async function gunzip(b64) {
     back.classList.toggle('hidden', name === home || name === 'login');
   };
   back.addEventListener('click', () => show(home));
+  // QR-koddan (#owner) kelganda — darhol egasining paneli (u o'zi PIN so'raydi)
+  if (location.hash === '#owner') { home = 'owner'; show('owner'); }
   function unlock(role) {
     // Kassa kirgan xodim nomidan ochiladi (administrator ham avval kassaga tushadi)
     if ((role === 'admin' || role === 'cashier') && role !== kassaRole) { kassaRole = role; makeFrame('kassa', role); }
