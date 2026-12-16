@@ -14,6 +14,7 @@ Kafe va fastfud uchun kassa dasturi (POS). Noutbukda ishlaydi, brauzer orqali oc
 | Kuryer | `/courier` | kuryer (telefonda) |
 | Onlayn buyurtma | `/order` | mijozlar (sayt orqali) |
 | Admin panel | `/admin` | egasi / administrator |
+| Egasi ilovasi (telefon) | `/owner` | egasi: tushum, bekor qilish / qaytarish / chegirmalar, smena, 7 kunlik grafik |
 
 **Kassa:**
 - Buyurtma turi: olib ketish, zalda (stol va mehmonlar soni), yetkazib berish (manzil, kuryer, yetkazish narxi)
@@ -44,6 +45,14 @@ Mijoz nimalarni olib berishi kerakligi: [docs/checklist-klient.md](docs/checklis
 | Yandex Eda | POS-integratsiya API (`src/services/yandex-eda.js`) | Token, menyu (rasm, og'irlik, modifikatorlar), stop-list, buyurtma qabul qilish, holatlar, bekor qilish, ish vaqti, jurnal. Yandex'ning rasmiy Postman testlari: 36/36 o'tdi |
 | Oshxona/bar printeri | ESC/POS tarmoq printeri (9100-port) | Бегунки va пречек |
 | Telegram | Bot | Kunlik hisobot va bazaning zaxira nusxasi |
+
+## Egasi ilovasi (telefonda)
+
+Kassada ☰ → «Телефон владельца»: QR-kod chiqadi. Egasi telefon kamerasi bilan skanerlaydi, administrator PIN-kodi bilan kiradi va
+brauzerda «Добавить на главный экран» bosadi — telefonda Kassapro belgisi paydo bo'ladi (App Store kerak emas, iPhone va Android).
+
+- Kafe Wi-Fi tarmog'ida darhol ishlaydi.
+- Uydan ko'rish uchun kassa kompyuterini internetga xavfsiz ulash kerak (masalan, Tailscale yoki Cloudflare Tunnel) — bu alohida sozlanadi.
 
 ## O'rnatish (Windows noutbuk)
 
