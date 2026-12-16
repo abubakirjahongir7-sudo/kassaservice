@@ -271,6 +271,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
 
   // --- Oshxona ---
   route('GET', '/kitchen/orders', 'kitchen', () => orders.kitchen());
+  route('GET', '/board', 'staff', () => ({ company: settings.company_name, ...orders.board() }));
   route('PATCH', '/kitchen/orders/:id', 'kitchen', (req) => orders.setStatus(id(req), body(req).status));
 
   // --- Yetkazib berish ---
