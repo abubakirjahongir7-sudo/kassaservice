@@ -66,8 +66,9 @@ export async function pageTables(main) {
 export async function pageModifiers(main) {
   const menu = await api('GET', '/menu?all=1');
   const used = (gid) => menu.products.filter((p) => p.modifierGroupIds.includes(gid)).map((p) => p.name);
-  main.innerHTML = `<h1>Модификаторы</h1>
-    <div class="toolbar"><span class="muted" style="flex:1">Размер, соусы, добавки, выбор напитка в комбо. Группу привязывают к блюду в разделе «Меню».</span>
+  main.innerHTML = `<h1>Добавки к блюдам</h1>
+    <div class="toolbar"><span class="muted" style="flex:1">Это то, что кассир выбирает при продаже блюда: размер (стандарт / большая), соус, «+ сыр за 60 ₽», напиток в комбо.
+      Создайте группу (например «Соус»), добавьте варианты, затем в «Меню» у блюда отметьте эту группу. Не нужно — не создавайте.</span>
       <button class="btn primary" id="addG">+ Группа</button></div>
     ${menu.modifierGroups.map((g) => `<div class="section card">
       <div class="toolbar"><h3 style="flex:1">${esc(g.name)} <span class="muted" style="font-weight:400">· ${g.min ? `обязательно ${g.min}` : 'необязательно'}, максимум ${g.max}</span></h3>

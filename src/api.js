@@ -70,7 +70,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
 
   const ctx = { db, bus, log, settings: () => settings, adapters: () => adapters };
   const auth = createAuth(db);
-  const menu = createMenu(db);
+  const menu = createMenu(db, images?.url ? { imageUrl: images.url } : {});
   const shifts = createShifts(ctx);
   const customers = createCustomers(db);
   const discounts = createDiscounts(db);
@@ -128,12 +128,14 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     const all = req.query.all === '1' && req.user.role === 'admin';
     return menu.get({ activeOnly: !all, withCost: all });
   });
-  route('POST', '/categories', 'cashier', (req) => { perm(req, 'menu_edit'); return reply(201, menu.createCategory(body(req))); });
-  route('PATCH', '/categories/:id', 'cashier', (req) => { perm(req, 'menu_edit'); return menu.updateCategory(id(req), body(req)); });
-  route('DELETE', '/categories/:id', 'cashier', (req) => { perm(req, 'menu_edit'); menu.deleteCategory(id(req)); return { ok: true }; });
-  route('POST', '/products', 'cashier', (req) => { perm(req, 'menu_edit'); return reply(201, menu.createProduct(body(req))); });
-  route('PATCH', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); return menu.updateProduct(id(req), body(req)); });
-  route('DELETE', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); menu.deleteProduct(id(req)); return { ok: true }; });
+  // Menyu o'zgarganda kassa ekranlari menyuni o'zi qayta yuklaydi
+  const menuChanged = (r) => { bus.emit('menu', {}); return r; };
+  route('POST', '/categories', 'cashier', (req) => { perm(req, 'menu_edit'); return menuChanged(reply(201, menu.createCategory(body(req)))); });
+  route('PATCH', '/categories/:id', 'cashier', (req) => { perm(req, 'menu_edit'); return menuChanged(menu.updateCategory(id(req), body(req))); });
+  route('DELETE', '/categories/:id', 'cashier', (req) => { perm(req, 'menu_edit'); menu.deleteCategory(id(req)); return menuChanged({ ok: true }); });
+  route('POST', '/products', 'cashier', (req) => { perm(req, 'menu_edit'); return menuChanged(reply(201, menu.createProduct(body(req)))); });
+  route('PATCH', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); return menuChanged(menu.updateProduct(id(req), body(req))); });
+  route('DELETE', '/products/:id', 'cashier', (req) => { perm(req, 'menu_edit'); menu.deleteProduct(id(req)); return menuChanged({ ok: true }); });
   // Taom rasmi: { dataUrl: 'data:image/jpeg;base64,...' } (2 MB gacha). null — o'chirish.
   route('PUT', '/products/:id/image', 'admin', async (req) => {
     if (!images) throw new AppError(501, 'Фото можно загрузить только на сервере (в демо недоступно)');
@@ -144,7 +146,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     if (p.image) images.remove(p.image);
     if (!dataUrl) {
       db.prepare('UPDATE products SET image = NULL WHERE id = ?').run(pid);
-      return { image: null };
+      return menuChanged({ image: null });
     }
     const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
     if (!m) throw new AppError(400, 'Нужна картинка JPG, PNG или WEBP');
@@ -153,7 +155,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     const name = `p${pid}-${randomBytes(6)}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
     images.save(name, bytes);
     db.prepare('UPDATE products SET image = ? WHERE id = ?').run(name, pid);
-    return { image: `/img/${name}` };
+    return menuChanged({ image: images.url ? images.url(name) : `/img/${name}` });
   });
   route('PATCH', '/products/:id/stop', 'kitchen', (req) => {
     perm(req, 'stoplist');

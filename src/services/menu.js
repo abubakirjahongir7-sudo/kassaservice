@@ -6,7 +6,7 @@ const STATIONS = ['kitchen', 'bar', 'none'];
 
 const toCategory = (c) => ({ id: c.id, name: c.name, sort: c.sort, active: Boolean(c.active) });
 
-export function createMenu(db) {
+export function createMenu(db, { imageUrl = (name) => `/img/${name}` } = {}) {
   function category(id) {
     const c = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
     if (!c) throw notFound('Категория не найдена');
@@ -72,7 +72,7 @@ export function createMenu(db) {
       id: p.id, categoryId: p.category_id, name: p.name, price: p.price,
       vat: p.vat, sort: p.sort, active: Boolean(p.active), stop: Boolean(p.stop),
       barcode: p.barcode, station: p.station, cookMinutes: p.cook_minutes,
-      marked: Boolean(p.marked), measure: p.measure, measureUnit: p.measure_unit, description: p.description ?? '', image: p.image ? `/img/${p.image}` : null,
+      marked: Boolean(p.marked), measure: p.measure, measureUnit: p.measure_unit, description: p.description ?? '', image: p.image ? imageUrl(p.image) : null,
       modifierGroupIds: groupsByProduct?.get(p.id) ?? [],
       ...(costs ? { cost: costs.get(p.id) ?? 0 } : {}),
     };

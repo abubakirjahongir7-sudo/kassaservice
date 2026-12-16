@@ -95,7 +95,7 @@ export async function pageDevices(main) {
     c.yandex.lastRequest ? `последний запрос: ${dateTime(c.yandex.lastRequest.created_at)} (${c.yandex.lastRequest.status})` : 'запросов не было', c.yandex.ok ? '' : 'Раздел «Яндекс Еда»')}
       ${row('Честный знак (ЛМ ЧЗ)', c.marking.off ? '<span class="pill">выключен</span>' : okPill(c.marking.ok, 'На связи', 'Нет связи'),
     c.marking.off ? 'разрешительный режим выключен' : `${c.marking.status ? `статус: ${esc(c.marking.status)}` : ''}${c.marking.error ? esc(c.marking.error) : ''}`,
-    c.marking.off ? 'Нужен, если продаёте воду, пиво, молочку' : (c.marking.ok ? '' : 'Проверьте, что запущен локальный модуль'))}
+    c.marking.off ? 'Нужен, если продаёте воду, соки, молочку' : (c.marking.ok ? '' : 'Проверьте, что запущен локальный модуль'))}
       ${row('Telegram-отчёты', okPill(c.telegram.ok, 'Настроен', 'Нет'), '', c.telegram.ok ? '' : 'Токен бота и Chat ID в «Настройках»')}
       ${row('Резервные копии', okPill(c.backup.ok, 'Включены', 'Нет'), c.backup.last ? `последняя: ${esc(c.backup.last.name)}` : (c.backup.error ?? ''), '')}
     </tbody></table>
