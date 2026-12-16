@@ -68,8 +68,14 @@ kompyuter yonganda ular o'zi to'liq ekranda ochiladi (`windows\guest-screen.ps1`
 Har bir ekranda birinchi marta PIN-kodni bir marta kiriting (mehmon ekrani — kassir, televizor — kassir yoki oshpaz) — keyin eslab qoladi;
 kassadagi «Выход» ularga ta'sir qilmaydi. Yopish: sichqonchani o'sha ekranga olib boring → Alt + F4.
 Sozlash `start.bat` boshida: `set GUEST_SCREEN=0` — o'chirish; `set GUEST_SCREEN=board` — faqat televizor (mehmon ekrani yo'q bo'lsa).
+(4-ekran bo'lsa — oshxona ekrani `/kitchen`.)
+
+**Oshxona va boshqa ekranlar alohida kompyuterda:** oshxonadagi kompyuter (yoki televizor ortidagi mini-PC) yonganda o'z ekrani o'zi ochilishi uchun
+`windows` papkasini (fleshkada) o'sha kompyuterga olib boring va `screen-setup.bat` ni bir marta ishga tushiring:
+ekranni tanlaysiz (1 — oshxona, 2 — televizor, 3 — mehmon ekrani) va kassa IP manzilini yozasiz. Shundan keyin u kompyuter yoqilganda
+kassa javob berishini kutadi va ekranni to'liq ekranda ochadi. PIN birinchi marta bir marta kiritiladi.
 Televizor Wi-Fi orqali ulangan bo'lsa (kabelsiz), bu yerga tegishli emas: televizor yoki Android TV pristavkada brauzerni
-avtomatik ochiladigan qilib sozlanadi (masalan, «Fully Kiosk Browser» ilovasi: boshlang'ich manzil `http://<IP>:3000/board`, «запуск при включении»).
+avtomatik ochiladigan qilib sozlanadi (masalan, «Fully Kiosk Browser» ilovasi: boshlang'ich manzil `http://<IP>:3000/board`, «запуск при включении»). Oshxona Android planshetida ham xuddi shunday, manzil `…/kitchen`.
 
 **Birinchi kirish:** administrator PIN-kodi `1234`. Kirgan zahoti dastur yangi PIN qo'yishni talab qiladi.
 
@@ -114,7 +120,7 @@ src/
   seed.js            namuna ma'lumotlar (demo va npm run seed)
   backup.js          kunlik zaxira nusxa
 public/js/marking.js Честный знак kodini tozalash (kassa va server uchun umumiy)
-windows/             install.bat, start.bat, guest-screen.ps1, update.bat, tunnel.bat
+windows/             install.bat, start.bat, guest-screen.ps1, screen-setup.bat, update.bat, tunnel.bat
 docs/                mijoz uchun ro'yxat (uskunalar, shartnomalar, kalitlar)
 public/              ekranlar: kirish, kassa, oshxona, mijoz ekrani, kuryer, onlayn buyurtma, admin
 test/                avtomatik testlar
