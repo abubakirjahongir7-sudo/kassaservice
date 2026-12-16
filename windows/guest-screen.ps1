@@ -1,12 +1,12 @@
 # Kassapro: open guest screens full-screen on the extra monitors / TVs connected to the kassa PC.
 # Started by start.bat. Pages go to the extra screens in order, left to right:
-#   2nd screen -> first page (display = guest screen), 3rd screen -> second page (board = order screen on TV).
+#   2nd screen -> display (guest screen), 3rd -> board (order screen on TV), 4th -> kitchen.
 # Pages without a free screen are skipped; with one monitor nothing opens.
 # Each page uses its own Edge profile, so logging out on the kassa does not log it out,
 # and the PIN entered there once is remembered.
 param(
   [int]$Port = 3000,
-  [string]$Pages = 'display,board'
+  [string]$Pages = 'display,board,kitchen'
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
