@@ -41,9 +41,6 @@
   <div class="topbar">
     <span class="brand">Kassa<span class="pro">pro</span> <span style="font-weight:500;opacity:.7">· Кухня</span></span>
     <span class="pill" id="conn">Подключение…</span>
-    <div class="stations" id="stations">
-      <button data-st="">Все цеха</button><button data-st="kitchen">Кухня</button><button data-st="bar">Бар</button>
-    </div>
     <span class="spacer"></span>
     <button class="btn" id="stopBtn">Стоп-лист</button>
     <button class="btn" id="clockBtn">Пришёл / Ушёл</button>
@@ -59,7 +56,7 @@
     import { api, requireLogin, logout, esc, $, $$, toast, listen, beep, time, modal, askPin, ORDER_TYPE } from '/js/common.js';
 
     // Har bir taomning tayyorlanish vaqti (menyuda) — oshib ketsa, qizil ramka
-    let station = localStorage.getItem('kitchen_station') ?? '';
+    const station = ''; // один цех — кухня (бара нет)
     const NEXT = { new: ['cooking', 'Начать готовить'], cooking: ['ready', 'Готово'], ready: ['done', 'Выдан'] };
     let orders = new Map();
 
@@ -109,14 +106,6 @@
 
     const user = await requireLogin(['kitchen', 'cashier']);
     $('#logoutBtn').addEventListener('click', logout);
-    const drawStations = () => $$('#stations button').forEach((b) => b.classList.toggle('on', b.dataset.st === station));
-    $$('#stations button').forEach((b) => b.addEventListener('click', () => {
-      station = b.dataset.st;
-      try { localStorage.setItem('kitchen_station', station); } catch { /* */ }
-      drawStations();
-      render();
-    }));
-    drawStations();
 
     // Stop-list: oshpaz tugagan taomni belgilaydi — kassada darhol kulrang bo'ladi
     $('#stopBtn').addEventListener('click', async () => {
