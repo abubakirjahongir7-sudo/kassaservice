@@ -298,3 +298,17 @@ test('Честный знак, elektron chek, пречек, chek korreksiyasi', 
   assert.equal(chk.data.adminPinDefault, true);
   assert.equal((await call('POST', '/api/auth/login', { body: { pin: '1234' } })).data.mustChangePin, true);
 });
+
+test('TV ekrani: tayyorlanayotgan va tayyor buyurtmalar', async () => {
+  const o = (await call('POST', '/api/orders', { token: cashier, body: { items: [{ productId: shaverma.id, qty: 1 }], payment: { method: 'cash' } } })).data.order;
+  let b = (await call('GET', '/api/board', { token: kitchen })).data;
+  assert.ok(b.cooking.some((x) => x.id === o.id));
+  await call('PATCH', `/api/kitchen/orders/${o.id}`, { token: kitchen, body: { status: 'ready' } });
+  b = (await call('GET', '/api/board', { token: cashier })).data;
+  assert.ok(b.ready.some((x) => x.id === o.id && x.number === o.number));
+  assert.ok(!b.cooking.some((x) => x.id === o.id));
+  await call('PATCH', `/api/kitchen/orders/${o.id}`, { token: kitchen, body: { status: 'done' } });
+  b = (await call('GET', '/api/board', { token: cashier })).data;
+  assert.ok(!b.ready.some((x) => x.id === o.id));
+  assert.equal((await call('GET', '/api/board')).status, 401);
+});

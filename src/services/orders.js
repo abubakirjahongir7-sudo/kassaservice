@@ -849,6 +849,20 @@ export function createOrders(ctx, { customers, discounts, stock }) {
       ).all().map(view);
     },
 
+    // Televizor (mehmonlar uchun): "Готовится" va "Готово, заберите" raqamlari.
+    // Kuryer olib ketadigan yetkazishlar ko'rsatilmaydi (Yandex kuryeri — ko'rsatiladi).
+    board() {
+      const rows = db.prepare(
+        `SELECT id, number, status, source, order_type, ready_at FROM orders WHERE status IN ('new','cooking','ready')
+         AND created_at >= datetime('now','localtime','-12 hours') ORDER BY id`,
+      ).all().filter((o) => o.order_type !== 'delivery' || o.source === 'yandex');
+      const item = (o) => ({ id: o.id, number: o.number, yandex: o.source === 'yandex' });
+      return {
+        cooking: rows.filter((o) => o.status !== 'ready').map(item),
+        ready: rows.filter((o) => o.status === 'ready').sort((a, b) => String(b.ready_at).localeCompare(String(a.ready_at))).map(item),
+      };
+    },
+
     async setStatus(id, status) {
       if (!KITCHEN_STATUSES.includes(status)) throw badRequest('Неверный статус');
       const o = row(id);

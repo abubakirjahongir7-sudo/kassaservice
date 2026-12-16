@@ -10,6 +10,7 @@ Kafe va fastfud uchun kassa dasturi (POS). Noutbukda ishlaydi, brauzer orqali oc
 | Kassa | `/kassa` | kassir |
 | Oshxona / bar ekrani | `/kitchen` | oshpaz, barmen (planshet yoki ikkinchi monitor) |
 | Mijoz ekrani | `/display` | kassa yonidagi ikkinchi monitor |
+| Buyurtmalar ekrani (TV) | `/board` | mehmonlar: «Готовится / Готово», tayyor raqam katta chiqadi va ovoz beradi |
 | Kuryer | `/courier` | kuryer (telefonda) |
 | Onlayn buyurtma | `/order` | mijozlar (sayt orqali) |
 | Admin panel | `/admin` | egasi / administrator |

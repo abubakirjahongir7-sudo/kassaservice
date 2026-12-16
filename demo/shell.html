@@ -26,6 +26,7 @@
     <button data-tab="kitchen">Кухня<span class="badge hidden" id="kbadge"></span></button>
     <button data-tab="admin">Админ-панель</button>
     <button data-tab="display">Экран гостя</button>
+    <button data-tab="board">ТВ: заказы</button>
     <button data-tab="courier">Курьер</button>
     <button data-tab="site">Сайт (заказ)</button>
     <span class="hint" id="hint"></span>
@@ -44,6 +45,7 @@ const HINTS = {
   kitchen: "Kassa va saytdan kelgan buyurtmalar shu yerga tushadi (Кухня / Бар bo'yicha)",
   admin: "Ombor, texkarta, chegirmalar, mijozlar, hisobotlar (Excel), xodimlar maoshi",
   display: "Ikkinchi monitor: kassada savatga qo'shilgan narsa mijozga ko'rinadi",
+  board: "Televizor: «Готовится / Готово». Oshxonada «Готово» bosilsa, raqam katta bo'lib chiqadi",
   courier: "Kassada «Доставка» buyurtmasiga kuryer biriktirilsa, shu yerda chiqadi",
   site: "Mijoz o'zi buyurtma beradi — kassa va oshxonaga tushadi",
 };
@@ -56,7 +58,7 @@ const HINTS = {
   await window.KassaDemoReady;
   document.getElementById('loading').remove();
   const demo = window.KassaDemo;
-  const ROLE = { kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', courier: 'courier', site: null };
+  const ROLE = { kassa: 'cashier', kitchen: 'kitchen', admin: 'admin', display: 'cashier', board: 'cashier', courier: 'courier', site: null };
   const frames = {};
   for (const [name, html] of Object.entries(PAGES)) {
     const role = ROLE[name];
