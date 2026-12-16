@@ -7,7 +7,7 @@ import { pageYandex, pageDevices, pageFiscal } from '/js/admin-tech.js';
 import { pageTables, pageModifiers, pageDiscounts, pageCustomers, pageStock, recipeEditor } from '/js/admin-cafe.js';
 
 const main = $('#main');
-const STATION = { kitchen: 'Кухня', bar: 'Бар', none: 'Не готовится' };
+const STATION = { kitchen: 'Кухня', none: 'Не готовится' };
 const VAT = { none: 'Без НДС', vat0: '0%', vat5: '5%', vat7: '7%', vat10: '10%', vat20: '20%', vat22: '22%' };
 
 function tile(label, value, extra = '') {
@@ -170,7 +170,7 @@ async function pageMenu() {
         ${products.map((p) => `<tr><td>${esc(p.name)}${p.modifierGroupIds.length ? `<div class="muted">+ ${esc(p.modifierGroupIds.map((g) => modifierGroups.find((x) => x.id === g)?.name).join(', '))}</div>` : ''}</td>
           <td>${esc(catName(p.categoryId))}</td><td class="r num">${money(p.price)}</td>
           <td class="r num">${p.cost ? `${money(p.cost)}<div class="muted ${p.cost / p.price > 0.4 ? 'neg' : ''}">${Math.round((p.cost / p.price) * 100)}%</div>` : '<span class="muted">—</span>'}</td>
-          <td>${STATION[p.station]}</td>
+          <td>${STATION[p.station] ?? STATION.kitchen}</td>
           <td>${p.active ? (p.stop ? '<span class="pill danger">Стоп</span>' : 'Да') : '<span class="muted">Нет</span>'}</td>
           <td class="r" style="white-space:nowrap"><button class="btn small" data-rec="${p.id}">Техкарта</button> <button class="btn small" data-prod="${p.id}">Изменить</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Нет блюд</td></tr>'}
         </tbody></table>
@@ -595,7 +595,6 @@ async function pageSettings() {
       <label class="field">Принтер<select class="input" id="kitchen_printer">${opt('kitchen_printer', { none: 'Нет (только экран кухни)', mock: 'Тестовый (без принтера)', escpos: 'Сетевой чековый принтер (ESC/POS, порт 9100)' })}</select></label>
       <div class="row">
         <label class="field" style="flex:1">IP принтера кухни<input class="input" id="kitchen_printer_host" value="${esc(s.kitchen_printer_host)}" placeholder="192.168.1.50"></label>
-        <label class="field" style="flex:1">IP принтера бара (если есть)<input class="input" id="bar_printer_host" value="${esc(s.bar_printer_host)}"></label>
       </div>
       <div><button class="btn" id="testPrinter">Тестовая печать</button></div>
 
@@ -619,7 +618,7 @@ async function pageSettings() {
   const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'company_inn', 'receipt_send', 'marking_check', 'prebill_printer', 'marking_lm', 'lm_url', 'lm_login', 'lm_password',
     'terminal_driver', 'terminal_path', 'terminal_timeout', 'print_slip', 'sbp_driver', 'tbank_terminal_key', 'tbank_password', 'tbank_url',
     'yandex_fiscalize', 'public_url', 'backup_telegram',
-    'bonus_percent', 'bonus_max_percent', 'site_orders', 'kitchen_printer', 'kitchen_printer_host', 'bar_printer_host',
+    'bonus_percent', 'bonus_max_percent', 'site_orders', 'kitchen_printer', 'kitchen_printer_host',
     'telegram_token', 'telegram_chat_id', 'telegram_report_time', 'telegram_report', 'backup_enabled'];
   $('#save').addEventListener('click', async () => {
     const body = Object.fromEntries(keys.map((k) => [k, $(`#${k}`).value]));
