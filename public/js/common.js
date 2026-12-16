@@ -171,8 +171,8 @@ export function confirmBox(text, { ok = 'Да', danger = false } = {}) {
 }
 
 // --- Real vaqt hodisalari (yangi buyurtmalar) ---
-export function listen(handlers) {
-  const es = new EventSource('/api/events?token=' + encodeURIComponent(session.token));
+export function listen(handlers, token = session.token) {
+  const es = new EventSource('/api/events?token=' + encodeURIComponent(token));
   for (const [type, fn] of Object.entries(handlers)) {
     es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
   }
