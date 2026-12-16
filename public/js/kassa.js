@@ -6,6 +6,7 @@ import {
 } from '/js/common.js';
 import { openMenuEditor } from '/js/kassa-menu.js';
 import { normalizeMark, looksLikeMark, gtinMatches, markGtin } from '/js/marking.js';
+import { openSupport } from '/js/support.js';
 
 const state = {
   user: null,
@@ -1136,7 +1137,8 @@ async function reloadMenu() {
 async function init() {
   state.user = await requireLogin(['cashier']);
   $('#userName').textContent = state.user.name;
-  if (state.user.role === 'admin') $('#adminLink').classList.remove('hidden');
+  // Demoda admin paneli alohida sessiya bilan ochiladi, shuning uchun u yerda ham ko'rinadi
+  if (state.user.role === 'admin' || window.__DEMO_SESSION__ !== undefined) $('#adminLink').classList.remove('hidden');
 
   const [settings, menu, payConfig] = await Promise.all([
     api('GET', '/settings'), api('GET', '/menu'), api('GET', '/payments/config'),
@@ -1171,6 +1173,7 @@ async function init() {
   $('#menuEditBtn').addEventListener('click', () => openMenuEditor({ user: state.user, onChange: reloadMenu }));
   $('#clearBtn').addEventListener('click', resetOrder);
   $('#logoutBtn').addEventListener('click', logout);
+  $('#supportTile').addEventListener('click', openSupport);
   $('#ordersBtn').addEventListener('click', showOrders);
   $('#tablesTile').addEventListener('click', openTables);
   $('#deliveryTile').addEventListener('click', deliveryDialog);

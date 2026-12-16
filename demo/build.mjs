@@ -33,14 +33,12 @@ async function pageScript(html) {
 
 const css = read(join(PUB, 'css/style.css'));
 const prelude = read(join(ROOT, 'demo/prelude.js'));
-// Demoda chiqish va boshqa sahifaga o'tish tugmalari kerak emas — tepada yorliqlar bor
-const hide = '<style>#logoutBtn, #adminLink, .topbar a.btn { display: none !important; }</style>';
 
 async function page(file) {
   const html = read(join(PUB, file));
   const js = await pageScript(html);
   return html
-    .replace(/<link rel="stylesheet" href="\/css\/style.css">/, () => `<style>${css}</style>${hide}`)
+    .replace(/<link rel="stylesheet" href="\/css\/style.css">/, () => `<style>${css}</style>`)
     .replace(/<script type="module"[\s\S]*?<\/script>/, '')
     .replace('</body>', () => `<script>/*DEMO_SESSION*/</script><script>${safe(prelude)}</script><script type="module">${safe(js)}</script></body>`);
 }

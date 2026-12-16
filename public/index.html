@@ -23,16 +23,21 @@
       content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
       background-image: radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px); background-size: 22px 22px;
     }
-    .logo { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
+    /* Tepada: vaqt va sana */
+    .clock { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 14px; }
+    .clock .time { font-size: 30px; font-weight: 800; letter-spacing: -.5px; line-height: 1; font-variant-numeric: tabular-nums; }
+    .clock .date { font-size: 17px; color: #cdeff0; text-transform: capitalize; }
+    /* O'rtada: katta brend */
+    .hero { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .logo { display: flex; align-items: center; gap: clamp(14px, 2vw, 26px); font-size: clamp(56px, 8vw, 116px); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
     .logo-mark {
-      width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center;
-      background: linear-gradient(145deg, #ff5a5d, #c81e22); box-shadow: 0 10px 30px rgba(229, 56, 59, .45);
+      width: 1em; height: 1em; border-radius: .28em; display: grid; place-items: center; flex: none;
+      background: linear-gradient(145deg, #ff5a5d, #c81e22); box-shadow: 0 .12em .35em rgba(229, 56, 59, .45);
     }
-    .logo-mark svg { width: 26px; height: 26px; }
+    .logo-mark svg { width: 56%; height: 56%; }
     .logo .pro { color: #ff4d50; }
-    .clock { position: relative; z-index: 1; }
-    .clock .time { font-size: clamp(64px, 9vw, 128px); font-weight: 800; letter-spacing: -3px; line-height: 1; font-variant-numeric: tabular-nums; }
-    .clock .date { margin-top: 12px; font-size: 20px; color: #cdeff0; text-transform: capitalize; }
+    .tagline { margin-top: clamp(12px, 1.6vw, 22px); font-size: clamp(20px, 2.2vw, 30px); font-weight: 600; color: #e6fbf8; letter-spacing: .02em; }
+    .tagline span { color: #9eeee6; }
     .place { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: #e6fbf8; font-size: 17px; }
     .place .dot { width: 10px; height: 10px; border-radius: 50%; background: #3fdc7c; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85); }
     .place.off .dot { background: #e5383b; box-shadow: 0 0 0 4px rgba(229, 56, 59, .18); }
@@ -66,14 +71,17 @@
     .key.go:disabled { background: #e3e6ea; color: #a0a7b1; box-shadow: none; cursor: default; }
     .msg { min-height: 24px; margin-top: 22px; font-weight: 600; color: #c62828; }
     .hint { margin-top: 6px; font-size: 13px; color: #9aa1ab; }
+    .support { margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid #d6dbe1; border-radius: 999px; background: #fff; color: #00566f; font-weight: 700; cursor: pointer; }
+    .support:hover { background: #eef8f8; border-color: #9fd9da; }
+    .support svg { width: 20px; height: 20px; }
 
     @media (max-width: 860px) {
       .screen { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
       .brand-side { padding: 22px 24px; flex-direction: row; align-items: center; }
-      .clock .time { font-size: 34px; letter-spacing: -1px; }
-      .clock .date, .place { display: none; }
-      .logo { font-size: 22px; }
-      .logo-mark { width: 38px; height: 38px; border-radius: 11px; }
+      .clock { order: 2; }
+      .clock .time { font-size: 24px; }
+      .clock .date, .place, .tagline { display: none; }
+      .logo { font-size: 30px; gap: 12px; }
     }
     @media (max-height: 640px) { .key { width: 60px; height: 60px; font-size: 22px; } .dots { margin: 20px 0; } .pad { gap: 12px; } }
   </style>
@@ -81,11 +89,14 @@
 <body>
   <div class="screen">
     <aside class="brand-side">
-      <div class="logo">
-        <div class="logo-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4M7 9h4M7 12h7"/></svg></div>
-        <span>Kassa<span class="pro">pro</span></span>
-      </div>
       <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+      <div class="hero">
+        <div class="logo">
+          <div class="logo-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4M7 9h4M7 12h7"/></svg></div>
+          <span>Kassa<span class="pro">pro</span></span>
+        </div>
+        <div class="tagline">POS-система <span>для кафе и ресторанов</span></div>
+      </div>
       <div class="place" id="place"><span class="dot"></span><span id="status">Подключение…</span></div>
     </aside>
 
@@ -97,12 +108,14 @@
         <div class="pad" id="pad"></div>
         <div class="msg" id="msg"></div>
         <div class="hint" id="hint">Можно вводить с клавиатуры</div>
+        <button class="support" id="supportBtn" type="button"></button>
       </div>
     </main>
   </div>
 
   <script type="module">
     import { api, session } from '/js/common.js';
+    import { openSupport, SUPPORT_ICON } from '/js/support.js';
 
     const HOME = { admin: '/admin', cashier: '/kassa', kitchen: '/kitchen', courier: '/courier' };
     const next = new URLSearchParams(location.search).get('next');
@@ -125,8 +138,11 @@
 
     // Server bilan aloqa (kirish ekranida faqat Kassapro brendi ko'rinadi, kafe nomi emas)
     api('GET', '/public/info')
-      .then(() => { $('status').textContent = 'Kassapro · касса для кафе и ресторанов'; })
+      .then(() => { $('status').textContent = 'Система работает'; })
       .catch(() => { $('place').classList.add('off'); $('status').textContent = 'Нет связи с сервером'; });
+
+    $('supportBtn').innerHTML = `${SUPPORT_ICON}Техподдержка`;
+    $('supportBtn').addEventListener('click', openSupport);
 
     const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M17 9l-5 6M12 9l5 6"/></svg>';
     const GO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -188,6 +204,7 @@
     }
 
     document.addEventListener('keydown', (e) => {
+      if (document.querySelector('.sp-back')) return;
       const k = /^\d$/.test(e.key) ? e.key : e.key === 'Backspace' ? 'back' : e.key === 'Enter' ? 'go' : e.key === 'Escape' ? 'clear' : null;
       if (!k) return;
       if (k === 'clear') { pin = ''; draw(); return; }
