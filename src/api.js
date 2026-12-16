@@ -290,6 +290,8 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
   // --- Sayt orqali buyurtma (ochiq, kirishsiz) ---
   const siteHits = new Map();
   const siteOn = () => { if (settings.site_orders !== '1') throw new AppError(404, 'Онлайн-заказ выключен'); };
+  // Kirish ekrani uchun: faqat zavedeniye nomi
+  route('GET', '/public/info', 'public', () => ({ company: settings.company_name }));
   route('GET', '/public/menu', 'public', () => {
     siteOn();
     const m = menu.get({ activeOnly: true });

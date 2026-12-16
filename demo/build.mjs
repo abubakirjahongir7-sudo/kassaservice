@@ -55,6 +55,7 @@ const backend = await bundle({
 });
 
 const pages = {
+  login: await page('index.html'),
   kassa: await page('kassa.html'),
   kitchen: await page('kitchen.html'),
   admin: await page('admin.html'),
