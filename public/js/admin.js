@@ -674,6 +674,7 @@ function forcePinChange(me) {
       const r = await api('POST', '/auth/login', { pin });
       session.save(r.token, r.user);
       m.close(); toast('PIN изменён', 'ok');
+      setTimeout(() => { location.href = '/kassa'; }, 800); // keyin ish kassadan boshlanadi
     } catch (e) { toast(e.message, 'error'); }
   });
 }
