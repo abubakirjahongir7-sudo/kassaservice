@@ -237,8 +237,12 @@ export async function pageCustomers(main) {
   $('#find').addEventListener('click', load);
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
   $('#add').addEventListener('click', () => {
-    const m = modal(`<h2>Новый гость</h2><div class="grid2"><label class="field">Телефон<input class="input" id="p"></label><label class="field">Имя<input class="input" id="n"></label></div>${actions(false)}`);
-    saveDel(m, { onSave: async () => { await api('POST', '/customers', { phone: $('#p', m.el).value, name: $('#n', m.el).value }); load(); } });
+    const m = modal(`<h2>Новый гость</h2><div class="grid2"><label class="field">Телефон<input class="input" id="p"></label><label class="field">Имя<input class="input" id="n"></label></div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ag"> Гость согласен на обработку персональных данных</label>${actions(false)}`);
+    saveDel(m, { onSave: async () => {
+      if (!$('#ag', m.el).checked) throw new Error('Нужно согласие гостя на обработку персональных данных');
+      await api('POST', '/customers', { phone: $('#p', m.el).value, name: $('#n', m.el).value, consent: true }); load();
+    } });
   });
   await load();
 }

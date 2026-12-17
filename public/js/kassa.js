@@ -570,7 +570,8 @@ function customerDialog({ pick = true } = {}) {
         <span class="small-muted">· бонусов ${Math.floor(c.bonus / 100)} · визитов ${c.visits} · всего ${money(c.totalSpent)}</span></span>
         ${pick ? `<button class="btn primary small" data-c="${c.id}">Выбрать</button>` : ''}</div>`).join('') : '<div class="muted">Не найден</div>')
       + `<div class="row" style="margin-top:12px"><input class="input" id="cnp" placeholder="Телефон" inputmode="tel" value="${/\d/.test(q) ? esc(q) : ''}">
-         <input class="input" id="cnn" placeholder="Имя" value="${/\d/.test(q) ? '' : esc(q)}"><button class="btn" id="cnew">+ Новый гость</button></div>`;
+         <input class="input" id="cnn" placeholder="Имя" value="${/\d/.test(q) ? '' : esc(q)}"><button class="btn" id="cnew">+ Новый гость</button></div>
+         <label class="small-muted" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="cagree"> Гость согласен на обработку персональных данных (номер для бонусов)</label>`;
     $$('[data-c]', m.el).forEach((b) => b.addEventListener('click', () => {
       state.customer = list.find((c) => c.id === Number(b.dataset.c));
       state.bonusUse = 0;
@@ -579,7 +580,8 @@ function customerDialog({ pick = true } = {}) {
     }));
     $('#cnew', m.el).addEventListener('click', async () => {
       try {
-        const c = await api('POST', '/customers', { phone: $('#cnp', m.el).value, name: $('#cnn', m.el).value });
+        if (!$('#cagree', m.el).checked) return toast('Спросите у гостя согласие и отметьте галочку', 'error');
+        const c = await api('POST', '/customers', { phone: $('#cnp', m.el).value, name: $('#cnn', m.el).value, consent: true });
         toast('Гость добавлен', 'ok');
         if (pick) { state.customer = c; cartChanged(); setTimeout(showSelected, 300); }
         $('#cq', m.el).value = c.phone;
@@ -1161,6 +1163,21 @@ async function reloadMenu() {
   cartChanged();
 }
 
+// Test rejimi ogohlantirishi: kassa/terminal/SBP haqiqiy qurilmaga ulanmagan bo'lsa — qizil chiziq.
+// Aks holda kassir chek chiqmayotganini (yoki kartadan pul yechilmayotganini) bilmay sotishi mumkin.
+function renderTestBar(cfg) {
+  const bar = $('#testBar');
+  if (window.__DEMO_SESSION__ !== undefined) return; // demo — doim test rejimi
+  const off = [];
+  if (cfg?.fiscal?.driver === 'mock') off.push('чеки не печатаются и не уходят в налоговую');
+  if (cfg?.terminal?.driver === 'mock') off.push('оплата картой не настоящая');
+  if (cfg?.sbp?.driver === 'mock') off.push('оплата по QR не настоящая');
+  if (!off.length) { bar.classList.add('hidden'); return; }
+  bar.innerHTML = `<span>⚠️ <b>ТЕСТОВЫЙ РЕЖИМ:</b> ${off.join('; ')}.</span>`
+    + (state.user?.role === 'admin' ? '<a href="/admin#settings">Подключить в настройках →</a>' : '<span style="margin-left:auto">Сообщите администратору</span>');
+  bar.classList.remove('hidden');
+}
+
 // ---------- Ishga tushirish ----------
 async function init() {
   state.user = await requireLogin(['cashier']);
@@ -1178,6 +1195,7 @@ async function init() {
   document.title = `Касса — ${settings.company_name} · Kassapro`;
   state.menu = menu;
   state.payConfig = payConfig;
+  renderTestBar(payConfig);
   renderCats();
   renderGrid();
   await loadShift();

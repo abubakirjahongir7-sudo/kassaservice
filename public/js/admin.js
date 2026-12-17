@@ -522,6 +522,12 @@ async function pageSettings() {
     <div class="card section" style="display:grid;gap:14px;max-width:640px">
       <h3>Заведение</h3>
       <label class="field">Название<input class="input" id="company_name" value="${esc(s.company_name)}" maxlength="100"></label>
+      <div class="row">
+        <label class="field" style="flex:2">Адрес<input class="input" id="company_address" value="${esc(s.company_address)}" maxlength="200"></label>
+        <label class="field" style="flex:1">Телефон<input class="input" id="company_phone" value="${esc(s.company_phone)}" maxlength="40" inputmode="tel"></label>
+      </div>
+      <div class="muted">Адрес, телефон и ИНН печатаются в «Политике обработки персональных данных» на сайте заказа.
+        Не забудьте подать уведомление в Роскомнадзор (pd.rkn.gov.ru), если собираете телефоны гостей.</div>
 
       <h3>Фискальный регистратор (чеки, 54-ФЗ)</h3>
       <label class="field">Драйвер<select class="input" id="fiscal_driver">${opt('fiscal_driver', { mock: 'Тестовый режим (без принтера)', atol: 'АТОЛ (ATOL Web Server)' })}</select></label>
@@ -615,7 +621,7 @@ async function pageSettings() {
 
       <div class="actions"><button class="btn primary big" id="save">Сохранить</button></div>
     </div>`;
-  const keys = ['company_name', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'company_inn', 'receipt_send', 'marking_check', 'prebill_printer', 'marking_lm', 'lm_url', 'lm_login', 'lm_password',
+  const keys = ['company_name', 'company_address', 'company_phone', 'fiscal_driver', 'atol_url', 'taxation_type', 'payment_object', 'company_inn', 'receipt_send', 'marking_check', 'prebill_printer', 'marking_lm', 'lm_url', 'lm_login', 'lm_password',
     'terminal_driver', 'terminal_path', 'terminal_timeout', 'print_slip', 'sbp_driver', 'tbank_terminal_key', 'tbank_password', 'tbank_url',
     'yandex_fiscalize', 'public_url', 'backup_telegram',
     'bonus_percent', 'bonus_max_percent', 'site_orders', 'kitchen_printer', 'kitchen_printer_host',

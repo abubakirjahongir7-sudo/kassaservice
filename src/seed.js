@@ -97,7 +97,7 @@ export async function seedDemo(call, admin, { history = true, db = null, menu = 
   await call('POST', '/users', { name: 'Повар', role: 'kitchen', pin: '2222', hourlyRate: 30000 }, admin);
   await call('POST', '/users', { name: 'Тимур (курьер)', role: 'courier', pin: '3333', hourlyRate: 22000 }, admin);
   for (const [phone, name] of [['79001234567', 'Иван'], ['79161112233', 'Мария'], ['79265554433', 'Алишер']]) {
-    await call('POST', '/customers', { phone, name }, admin);
+    await call('POST', '/customers', { phone, name, consent: true }, admin);
   }
 
   if (menu && history && db) seedHistory(db);

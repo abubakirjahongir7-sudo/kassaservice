@@ -28,6 +28,7 @@
   <div class="bar"><button class="btn primary big" id="cartBtn" disabled>Корзина пуста</button></div>
   <script type="module">
     import { api, money, esc, $, $$, toast, modal } from '/js/common.js';
+    import { privacyHtml } from '/js/privacy.js';
 
     // Mijozlar uchun ochiq sahifa (kirishsiz). Sozlamalarda "Онлайн-заказ" yoqilgan bo'lishi kerak.
     let data;
@@ -84,7 +85,17 @@
         <label class="field hidden" id="adrw">Адрес<input class="input" id="adr" autocomplete="street-address"></label>
         <label class="field">Комментарий<input class="input" id="cm"></label>
         <div class="total num" style="margin-top:12px;font-size:20px;font-weight:700" id="sum"></div>
-        <div class="actions"><button class="btn" data-close>Назад</button><button class="btn primary big" id="send">Заказать</button></div>`);
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:14px"><input type="checkbox" id="agree" style="width:20px;height:20px;flex:none">
+          <span>Я согласен на <a href="#" id="pol">обработку персональных данных</a></span></label>
+        <div class="actions"><button class="btn" data-close>Назад</button><button class="btn primary big" id="send" disabled>Заказать</button></div>`);
+      $('#agree', m.el).addEventListener('change', (e) => { $('#send', m.el).disabled = !e.target.checked; });
+      $('#pol', m.el).addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          const p = await api('GET', '/public/privacy');
+          modal(`${privacyHtml(p)}<div class="actions"><button class="btn primary" data-close>Понятно</button></div>`);
+        } catch (err) { toast(err.message, 'error'); }
+      });
       let type = 'takeaway';
       const draw = () => {
         $('#lines', m.el).innerHTML = cart.map((l, i) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #e3e6ea">
@@ -103,6 +114,7 @@
       $('#send', m.el).addEventListener('click', async () => {
         const body = {
           name: $('#nm', m.el).value, phone: $('#ph', m.el).value, address: $('#adr', m.el).value, comment: $('#cm', m.el).value, orderType: type,
+          consent: $('#agree', m.el).checked,
           items: cart.map((l) => ({ productId: l.productId, qty: l.qty, modifiers: l.modifiers.map((x) => ({ id: x.id })) })),
         };
         if (!body.phone.trim()) return toast('Укажите телефон', 'error');

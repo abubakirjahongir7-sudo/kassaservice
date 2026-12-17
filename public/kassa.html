@@ -118,6 +118,9 @@
     .mod-opt .q { float: right; font-weight: 700; color: var(--accent); }
     .list-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
     @media (max-width: 900px) { .pos { grid-template-columns: 1fr 340px; } .seg button { padding: 8px 9px; } }
+    .testbar { background: #c62828; color: #fff; padding: 8px 16px; font-weight: 600; font-size: 14px; display: flex; gap: 12px; align-items: center; }
+    .testbar b { font-weight: 800; letter-spacing: .3px; }
+    .testbar a { color: #fff; margin-left: auto; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -135,6 +138,7 @@
       <span></span><span></span><span></span>
     </button>
   </div>
+  <div class="testbar hidden" id="testBar" role="alert"></div>
   <div class="pos">
     <div class="menu-side">
       <div class="search"><input class="input" id="search" placeholder="Поиск блюда или штрихкод…" autocomplete="off"></div>

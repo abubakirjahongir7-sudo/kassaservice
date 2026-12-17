@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = {
   taxation_type: 'usnIncome',     // osn | usnIncome | usnIncomeOutcome | esn | patent
   payment_object: 'commodity',    // commodity (товар) | service (услуга)
   public_url: '',                 // internetdagi manzil (https://kafe.ru) — Yandex rasmlar va sayt uchun
+  company_address: '',            // manzil (shaxsiy ma'lumotlar siyosati uchun)
+  company_phone: '',              // telefon (siyosat: rozilikni qaytarib olish uchun)
   company_inn: '',                // tashkilot INN (chekda kassa ro'yxatidan olinadi, bu — tekshirish uchun)
   receipt_send: '1',              // 1 = mijoz telefoni/emaili bo'lsa elektron chek yuborish (OFD orqali)
   marking_check: '1',             // 1 = Честный знак kodini ATOL orqali tekshirish (ФФД 1.2)
@@ -131,6 +133,7 @@ export function saveSettings(db, patch) {
     }
     if (key === 'telegram_report_time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw badRequest('Время — в формате ЧЧ:ММ');
     if (key === 'public_url' && value && !/^https:\/\/[\w.-]+(:\d+)?$/.test(value)) throw badRequest('Адрес: https://домен (без / в конце)');
+    if ((key === 'company_address' || key === 'company_phone') && value.length > 200) throw badRequest('Слишком длинное значение');
     if (key === 'company_inn' && value && !/^(\d{10}|\d{12})$/.test(value)) throw badRequest('ИНН — 10 или 12 цифр');
     if (key === 'lm_url' && !/^https?:\/\/[^\s]+$/.test(value)) throw badRequest('Неверный адрес ЛМ ЧЗ');
     if (key === 'tbank_url' && !/^https:\/\/[^\s]+$/.test(value)) throw badRequest('Неверный адрес T-Bank API');
