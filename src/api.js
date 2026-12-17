@@ -224,7 +224,11 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
 
   // --- Mijozlar ---
   route('GET', '/customers', 'courier', (req) => customers.search(req.query.q));
-  route('POST', '/customers', 'cashier', (req) => reply(201, customers.create(body(req))));
+  // Yangi mehmon (bonus dasturi) — faqat uning roziligi bilan (152-ФЗ)
+  route('POST', '/customers', 'cashier', (req) => {
+    if (body(req).consent !== true) throw new AppError(400, 'Нужно согласие гостя на обработку персональных данных');
+    return reply(201, customers.create(body(req)));
+  });
   route('GET', '/customers/:id', 'cashier', (req) => customers.get(id(req)));
   route('PATCH', '/customers/:id', 'cashier', (req) => {
     const b = body(req);
@@ -294,6 +298,10 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
   const siteOn = () => { if (settings.site_orders !== '1') throw new AppError(404, 'Онлайн-заказ выключен'); };
   // Kirish ekrani uchun: faqat zavedeniye nomi
   route('GET', '/public/info', 'public', () => ({ company: settings.company_name }));
+  // Shaxsiy ma'lumotlar siyosati uchun rekvizitlar (sayt shu asosida matnni ko'rsatadi)
+  route('GET', '/public/privacy', 'public', () => ({
+    company: settings.company_name, inn: settings.company_inn, address: settings.company_address, phone: settings.company_phone,
+  }));
   route('GET', '/public/menu', 'public', () => {
     siteOn();
     const m = menu.get({ activeOnly: true });
@@ -310,6 +318,7 @@ export function createApi({ db, sbpOptions, log = console, backup = null, images
     const key = req.ip ?? 'x';
     const hits = (siteHits.get(key) ?? []).filter((t) => Date.now() - t < 600000);
     if (hits.length >= 10) throw new AppError(429, 'Слишком много заказов. Позвоните нам');
+    if (body(req).consent !== true) throw new AppError(400, 'Нужно согласие на обработку персональных данных');
     siteHits.set(key, [...hits, Date.now()]);
     const o = await orders.createSite(body(req));
     return reply(201, { ok: true, number: o.number, total: o.total });

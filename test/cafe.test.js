@@ -121,7 +121,9 @@ test('chegirma, promokod, mijoz bonuslari, qaytarishda bonus qaytadi', async () 
   assert.equal(q2.total, 19000);
   assert.equal((await call('POST', '/api/orders/quote', { token: cashier, body: { items: [{ productId: cola.id, qty: 1 }], promoCode: 'NOPE' } })).status, 400);
 
-  const c = ok(await call('POST', '/api/customers', { token: cashier, body: { phone: '8 (900) 111-22-33', name: 'Иван' } }), 201);
+  // 152-ФЗ: без согласия гостя — нельзя
+  assert.equal((await call('POST', '/api/customers', { token: cashier, body: { phone: '8 (900) 111-22-33', name: 'Иван' } })).status, 400);
+  const c = ok(await call('POST', '/api/customers', { token: cashier, body: { phone: '8 (900) 111-22-33', name: 'Иван', consent: true } }), 201);
   assert.equal(c.phone, '79001112233');
   // 1-xarid: 240 ₽ -> 5% = 12 ₽ bonus
   ok(await call('POST', '/api/orders', { token: cashier, body: { customerId: c.id, items: [{ productId: cola.id, qty: 2 }], payment: { method: 'cash' } } }), 201);
@@ -170,7 +172,9 @@ test('yetkazib berish va sayt buyurtmasi, kuryer', async () => {
   ok(await call('PATCH', '/api/settings', { token: admin, body: { site_orders: '1', delivery_fee: '15000' } }));
   const pm = ok(await call('GET', '/api/public/menu'));
   assert.ok(pm.products.length >= 2);
-  const site = ok(await call('POST', '/api/public/orders', { body: { name: 'Олег', phone: '+7 900 222 33 44', orderType: 'delivery', address: 'ул. Ленина, 1', items: [{ productId: cola.id, qty: 1 }] } }), 201);
+  const siteBody = { name: 'Олег', phone: '+7 900 222 33 44', orderType: 'delivery', address: 'ул. Ленина, 1', items: [{ productId: cola.id, qty: 1 }] };
+  assert.equal((await call('POST', '/api/public/orders', { body: siteBody })).status, 400); // согласие не отмечено
+  const site = ok(await call('POST', '/api/public/orders', { body: { ...siteBody, consent: true } }), 201);
   assert.equal(site.total, 12000 + 15000);
   const list = ok(await call('GET', '/api/delivery', { token: cashier }));
   const d = list.find((o) => o.source === 'site');
